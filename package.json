@@ -1,0 +1,30 @@
+{
+  "name": "json-to-sparql",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compiles a resolved Plan IR JSON into SPARQL",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "golden": "vitest run tests/golden.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "rdf-data-factory": "^2.1.0",
+    "sparqljs": "^3.7.4"
+  },
+  "devDependencies": {
+    "@types/n3": "^1.26.6",
+    "@types/node": "^26.6.12",
+    "@types/sparqljs": "^3.1.12",
+    "n3": "^2.13.12",
+    "oxigraph": "^0.5.14",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
