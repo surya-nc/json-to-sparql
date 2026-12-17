@@ -1,7 +1,7 @@
 /** select, distinct, limit, offset, ask (SPEC §11), determinism (§12.2) and fail-closed behaviour. */
 import { describe, expect, it } from "vitest";
 import { listGoldenCases } from "../support/golden.js";
-import { ask, BASE, expectCompileError, make, run, sparql } from "./helpers.js";
+import { ask, BASE, expectCompileError2, make, run, sparql } from "./helpers.js";
 
 describe("select", () => {
   it("projects in the listed order: nodes, fields, dotted refs", () => {
@@ -78,32 +78,8 @@ describe("guarantees", () => {
 });
 
 describe("constructs of later phases fail closed", () => {
-  it("computed", () => {
-    expectCompileError(
-      make(BASE, (p) => (p.computed = [{ as: "x", expr: { value: 1, type: "integer" } }])),
-      "INTERNAL",
-      "computed[0]",
-    );
-  });
-
-  it("optional edge", () => {
-    expectCompileError(make(BASE, (p) => (p.edges[0].optional = true)), "INTERNAL", "edges[0].optional");
-  });
-
-  it("optional field", () => {
-    expectCompileError(make(BASE, (p) => (p.fields[0].optional = true)), "INTERNAL", "fields[0].optional");
-  });
-
-  it("exclude", () => {
-    expectCompileError(
-      make(BASE, (p) => (p.exclude = [{ nodes: [{ var: "x", class: "Order" }] }])),
-      "INTERNAL",
-      "exclude[0]",
-    );
-  });
-
   it("golden 02 (subplans) is not compiled yet", () => {
     const g = listGoldenCases().find((x) => x.name === "02-every-feature")!;
-    expect(() => sparql(g.input, g.config)).toThrow(expect.objectContaining({ code: "INTERNAL" }));
+    expectCompileError2(g.input, "INTERNAL", "subplans[0]");
   });
 });

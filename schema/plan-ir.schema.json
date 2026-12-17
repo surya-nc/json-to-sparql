@@ -141,9 +141,17 @@
         "optional": { "type": "boolean" }
       },
       "additionalProperties": false,
-      "if": { "required": ["to"] },
-      "then": { "x-message": "an edge has exactly one of 'to' / 'to_value', not both", "not": { "required": ["to_value"] } },
-      "else": { "x-message": "an edge needs 'to' (a node) or 'to_value' (a fixed-list value)", "required": ["to_value"] }
+      "allOf": [
+        {
+          "if": { "required": ["to"] },
+          "then": { "x-message": "an edge has exactly one of 'to' / 'to_value', not both", "not": { "required": ["to_value"] } },
+          "else": { "x-message": "an edge needs 'to' (a node) or 'to_value' (a fixed-list value)", "required": ["to_value"] }
+        },
+        {
+          "if": { "required": ["optional"], "properties": { "optional": { "const": true } } },
+          "then": { "x-message": "an optional edge needs 'to' (an optional to_value binds nothing)", "required": ["to"] }
+        }
+      ]
     },
 
     "field": {

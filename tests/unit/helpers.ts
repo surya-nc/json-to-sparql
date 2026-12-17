@@ -69,3 +69,50 @@ export function expectCompileError(plan: Json, code: CompileErrorCode, path: str
   }
   throw new Error("expected compile() to throw");
 }
+
+/** Whitespace collapsed to single spaces, for asserting on multi-line SPARQL. */
+export function flat(text: string): string {
+  return text.replace(/\s+/g, " ");
+}
+
+// ---------------------------------------------------------------------------
+// Golden 02 (employees, phones, deliveries, returns) for optional/computed/exclude tests
+// ---------------------------------------------------------------------------
+
+const golden02 = listGoldenCases().find((g) => g.name === "02-every-feature")!;
+export const CONFIG2: Json = golden02.config;
+export const KG2 = golden02.kg;
+
+/** Customers with their name. */
+export const CUSTOMERS: Json = {
+  ir_version: "1.0",
+  intent: "test",
+  query_type: "select",
+  nodes: [{ var: "c", class: "Customer" }],
+  fields: [{ as: "customer_name", ref: "c.name" }],
+  select: ["customer_name"],
+};
+
+export function sparql2(plan: Json): string {
+  return compile(plan, CONFIG2);
+}
+
+export function run2(plan: Json): Row[] {
+  return selectRows(loadStore(KG2), sparql2(plan));
+}
+
+export function expectCompileError2(plan: Json, code: CompileErrorCode, path: string): CompileError {
+  try {
+    sparql2(plan);
+  } catch (e) {
+    if (!(e instanceof CompileError)) throw e;
+    expect({ code: e.code, path: e.path }, e.message).toEqual({ code, path });
+    return e;
+  }
+  throw new Error("expected compile() to throw");
+}
+
+/** Rows as a sorted list of JSON strings, for order-insensitive comparison. */
+export function rowSet(rows: Row[]): string[] {
+  return rows.map((r) => JSON.stringify(Object.fromEntries(Object.entries(r).sort()))).sort();
+}

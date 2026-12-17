@@ -7,7 +7,7 @@
   "required": ["prefixes", "dialect", "names"],
   "properties": {
     "prefixes": { "$ref": "#/$defs/stringMap" },
-    "dialect": { "type": "string", "minLength": 1 },
+    "dialect": { "x-message": "unknown dialect; supported: standard", "enum": ["standard"] },
     "names": {
       "type": "object",
       "required": ["classes", "properties", "values"],

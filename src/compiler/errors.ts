@@ -10,6 +10,7 @@ export const ERROR_CODES = [
   "AGG_SCOPE",
   "JOIN",
   "ASK_SHAPE",
+  "OPTIONAL_SCOPE",
   "INTERNAL",
 ] as const;
 

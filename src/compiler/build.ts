@@ -7,7 +7,7 @@
 import { DataFactory } from "rdf-data-factory";
 import sparqljs from "sparqljs";
 import type * as S from "sparqljs";
-import type { Expr, Group, NormalizedPlan, Term, Triple } from "./normalize.js";
+import type { Expr, Group, NormalizedPlan, Term, Triple } from "./ir.js";
 
 const factory = new DataFactory();
 
@@ -30,7 +30,7 @@ function triple(t: Triple): S.Triple {
   };
 }
 
-function operation(operator: string, args: S.Expression[]): S.OperationExpression {
+function operation(operator: string, args: Array<S.Expression | S.Pattern>): S.OperationExpression {
   return { type: "operation", operator, args };
 }
 
@@ -66,17 +66,32 @@ export function expression(e: Expr): S.Expression {
   }
 }
 
+/** Group slots in SPEC §12 order; an optional group's introducing edge comes first (SPEC §3). */
 export function group(g: Group): S.Pattern[] {
   const patterns: S.Pattern[] = [];
+  const triples = [...g.classTriples, ...g.edgeTriples, ...g.fieldTriples, ...g.dottedTriples];
+  if (g.lead !== undefined) {
+    if (g.values.length === 0) triples.unshift(g.lead);
+    else patterns.push({ type: "bgp", triples: [triple(g.lead)] });
+  }
   for (const values of g.values) {
     patterns.push({
       type: "values",
       values: values.iris.map((value) => ({ [`?${values.variable}`]: factory.namedNode(value) })),
     });
   }
-  const triples = [...g.classTriples, ...g.edgeTriples, ...g.fieldTriples, ...g.dottedTriples];
   if (triples.length > 0) patterns.push({ type: "bgp", triples: triples.map(triple) });
+  for (const optional of g.optionals) patterns.push({ type: "optional", patterns: group(optional) });
+  for (const bind of g.binds) {
+    patterns.push({ type: "bind", variable: factory.variable(bind.variable), expression: expression(bind.expr) });
+  }
   if (g.filter !== undefined) patterns.push({ type: "filter", expression: expression(g.filter) });
+  for (const block of g.notExists) {
+    patterns.push({
+      type: "filter",
+      expression: operation("notexists", [{ type: "group", patterns: group(block) }]),
+    });
+  }
   return patterns;
 }
 

@@ -3,131 +3,135 @@
  *
  * Turns a checked Plan into a NormalizedPlan: catalog names become IRIs,
  * references become variables or expressions, and every pattern is placed
- * in its SPEC §12 slot. All decisions are made here; build.ts only converts
- * this structure into a SPARQL.js AST.
+ * in its SPEC §12 slot (optional groups per §3, computed per §7, exclude
+ * blocks per §8). All decisions are made here; build.ts only converts this
+ * structure into a SPARQL.js AST.
  *
- * Input must have passed check() — lookups that check() guarantees are
+ * Input must have passed check(): lookups that check() guarantees are
  * asserted, not re-validated.
  */
 import { CompileError } from "./errors.js";
+import { functionsFor, type FunctionSet } from "./functions/standard.js";
+import {
+  call,
+  emptyGroup,
+  iri,
+  lit,
+  RDF_TYPE,
+  v,
+  type AggregateFunction,
+  type BuiltIn,
+  type Expr,
+  type Group,
+  type NormalizedPlan,
+  type Projection,
+  type Term,
+  type Triple,
+} from "./ir.js";
+import { groupOptional, type Grouping } from "./optional.js";
+import { splitRef, walkBody } from "./walk.js";
 import type {
-  Aggregate,
   CompilerConfig,
   Condition,
   Edge,
+  Expr as PlanExpr,
+  Field,
   LiteralOperand,
-  Operand,
+  Node,
   Plan,
 } from "../types.js";
 
-// ---------------------------------------------------------------------------
-// Normalized structure
-// ---------------------------------------------------------------------------
+export type { NormalizedPlan } from "./ir.js";
 
-export const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-const XSD = "http://www.w3.org/2001/XMLSchema#";
-
-export type Term =
-  | { kind: "var"; name: string }
-  | { kind: "iri"; value: string }
-  | { kind: "literal"; lexical: string; datatype: string };
-
-export interface Triple {
-  s: Term;
-  p: string;
-  o: Term;
-}
-
-export interface Values {
-  variable: string;
-  iris: string[];
-}
-
-export type Operator = "&&" | "||" | "!" | "=" | "!=" | "<" | "<=" | ">" | ">=" | "+" | "-" | "*" | "/";
-export type BuiltIn = "STR" | "LCASE" | "CONTAINS" | "STRSTARTS" | "STRENDS" | "REGEX" | "BOUND";
-export type AggregateFunction = "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
-
-export type Expr =
-  | Term
-  | { kind: "op"; op: Operator; args: Expr[] }
-  | { kind: "in"; arg: Expr; list: Expr[] }
-  | { kind: "call"; fn: BuiltIn; args: Expr[] }
-  | { kind: "aggregate"; fn: AggregateFunction; distinct: boolean; arg: Expr | "*" };
-
-export type Projection = { kind: "var"; name: string } | { kind: "expr"; expr: Expr; as: string };
-
-/** One group graph pattern; each slot is one step of the SPEC §12 emission order. */
-export interface Group {
-  /** 1. pinned-node VALUES (node order), then to_value-list VALUES (edge order) */
-  values: Values[];
-  /** 2. class triples (node order) */
-  classTriples: Triple[];
-  /** 3. edges (IR order) */
-  edgeTriples: Triple[];
-  /** 4. required fields (IR order) */
-  fieldTriples: Triple[];
-  /** 5. dotted-ref triples (first-use order) */
-  dottedTriples: Triple[];
-  /** 8. the one FILTER for `filters` */
-  filter?: Expr;
-  // 6 OPTIONAL groups, 7 BINDs, 9 FILTER NOT EXISTS, 10 subplans: phases 4–5.
-}
-
-export interface NormalizedPlan {
-  queryType: "select" | "ask";
-  where: Group;
-  /** select order; empty for ask */
-  projection: Projection[];
-  distinct: boolean;
-  groupBy: Term[];
-  /** aggregate aliases already expanded */
-  having?: Expr;
-  orderBy: { expr: Expr; descending: boolean }[];
-  limit?: number;
-  offset?: number;
-  prefixes: Record<string, string>;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const v = (name: string): Term => ({ kind: "var", name });
-const iri = (value: string): Term => ({ kind: "iri", value });
-const lit = (lexical: string, type: string): Term => ({ kind: "literal", lexical, datatype: XSD + type });
-
-function splitRef(ref: string): [string, string | undefined] {
-  const dot = ref.indexOf(".");
-  return dot < 0 ? [ref, undefined] : [ref.slice(0, dot), ref.slice(dot + 1)];
-}
+const internal = (message: string): never => {
+  throw new CompileError("INTERNAL", "", message);
+};
 
 function lookup(map: Record<string, string>, name: string, what: string): string {
-  if (!Object.hasOwn(map, name)) {
-    throw new CompileError("INTERNAL", "", `unchecked ${what} '${name}' reached normalize`);
-  }
+  if (!Object.hasOwn(map, name)) internal(`unchecked ${what} '${name}' reached normalize`);
   return map[name]!;
 }
 
 /** xsd:decimal lexical form of a JSON number (never exponent notation). */
 export function decimalLexical(n: number): string {
-  if (!Number.isFinite(n)) throw new CompileError("INTERNAL", "", `non-finite decimal ${n}`);
+  if (!Number.isFinite(n)) internal(`non-finite decimal ${n}`);
   return n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
 }
 
 /** Reject constructs that later phases implement, instead of skipping them. */
 function rejectUnimplemented(plan: Plan): void {
-  const notYet = (path: string, what: string, phase: number): never => {
-    throw new CompileError("INTERNAL", path, `${what} is not implemented yet (phase ${phase})`);
+  if (plan.subplans?.length) {
+    throw new CompileError("INTERNAL", "subplans[0]", "subplans are not implemented yet (phase 5)");
+  }
+}
+
+type Resolver = (ref: string) => Expr;
+
+// ---------------------------------------------------------------------------
+// Pattern layout of one group context (a plan body or an exclude block)
+// ---------------------------------------------------------------------------
+
+interface LayoutInput {
+  /** Nodes owned by this context (their pins and class triples live here or in its optional groups). */
+  nodes: readonly Node[];
+  edges: readonly Edge[];
+  fields: readonly Field[];
+  grouping: Grouping;
+  /** Fresh variable for a to_value list on edge i. */
+  listVar: (edgeIndex: number) => string;
+  names: CompilerConfig["names"];
+}
+
+/** Fill slots 1–4 and 6 of the context's own group (returned) and of its optional groups. */
+function layout(input: LayoutInput): Group {
+  const { nodes, edges, fields, grouping, names } = input;
+  const root = emptyGroup();
+  const groups: Group[] = grouping.groups.map(() => emptyGroup());
+  const target = (node: string): Group => {
+    const home = grouping.home.get(node);
+    return home == null ? root : groups[home]!;
   };
-  if (plan.computed?.length) notYet("computed[0]", "computed", 4);
-  if (plan.exclude?.length) notYet("exclude[0]", "exclude", 4);
-  if (plan.subplans?.length) notYet("subplans[0]", "subplans", 5);
-  plan.edges?.forEach((e, i) => {
-    if (e.optional === true) notYet(`edges[${i}].optional`, "optional edges", 4);
+
+  for (const n of nodes) {
+    const g = target(n.var);
+    if (n.pin !== undefined) g.values.push({ variable: n.var, iris: [...n.pin] });
+    g.classTriples.push({ s: v(n.var), p: RDF_TYPE, o: iri(lookup(names.classes, n.class, "class")) });
+  }
+
+  edges.forEach((e, i) => {
+    const s = v(e.from);
+    const p = lookup(names.properties, e.property, "property");
+    if (e.optional === true) {
+      const gi = grouping.groups.findIndex((g) => g.edge === i);
+      groups[gi]!.lead = { s, p, o: v(e.to!) };
+      return;
+    }
+    const g = target(e.from);
+    if (e.to !== undefined) {
+      g.edgeTriples.push({ s, p, o: v(e.to) });
+    } else if (typeof e.to_value === "string") {
+      g.edgeTriples.push({ s, p, o: iri(lookup(names.values, e.to_value, "value")) });
+    } else {
+      const fresh = input.listVar(i);
+      g.values.push({ variable: fresh, iris: e.to_value!.map((x) => lookup(names.values, x, "value")) });
+      g.edgeTriples.push({ s, p, o: v(fresh) });
+    }
   });
-  plan.fields?.forEach((f, i) => {
-    if (f.optional === true) notYet(`fields[${i}].optional`, "optional fields", 4);
+
+  const optionalFields: Group[] = [];
+  for (const f of fields) {
+    const [node, prop] = splitRef(f.ref);
+    const triple: Triple = { s: v(node), p: lookup(names.properties, prop!, "property"), o: v(f.as) };
+    const g = target(node);
+    if (g === root && f.optional === true) optionalFields.push({ ...emptyGroup(), fieldTriples: [triple] });
+    else g.fieldTriples.push(triple);
+  }
+
+  grouping.groups.forEach((g, gi) => {
+    (g.parent === null ? root : groups[g.parent]!).optionals.push(groups[gi]!);
   });
+  root.optionals.push(...optionalFields);
+  return root;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,156 +140,231 @@ function rejectUnimplemented(plan: Plan): void {
 
 export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
   rejectUnimplemented(plan);
-  const { classes, properties, values } = config.names;
+  const fns: FunctionSet = functionsFor(config.dialect);
+  const { names } = config;
 
   const nodeVars = new Set(plan.nodes.map((n) => n.var));
   const fieldAliases = new Set((plan.fields ?? []).map((f) => f.as));
+  const computed = plan.computed ?? [];
+  const computedIndex = new Map(computed.map((c, i) => [c.as, i]));
+  const aggregateDefs = new Map((plan.aggregates ?? []).map((a) => [a.as, a]));
+  const blocks = plan.exclude ?? [];
+  const blockNodes = blocks.map((b) => new Set((b.nodes ?? []).map((n) => n.var)));
+  const blockFields = blocks.map((b) => new Set((b.fields ?? []).map((f) => f.as)));
 
-  // Dotted refs: "n.p" → variable n_p, triple emitted once, in first-use order.
-  const dotted = new Map<string, string>();
-  const dottedTriples: Triple[] = [];
-  const dottedVar = (node: string, prop: string): Term => {
+  // --- Post-aggregate computed (SPEC §7): references an aggregate, directly or via another such computed.
+  const postAggregate: boolean[] = [];
+  const plainRefs = (e: PlanExpr): string[] => {
+    const out: string[] = [];
+    walkBody({ nodes: [], computed: [{ as: "_", expr: e }] }, "", { ref: (r) => out.push(r) });
+    return out;
+  };
+  computed.forEach((c, i) => {
+    postAggregate[i] = plainRefs(c.expr).some((r) => {
+      if (aggregateDefs.has(r)) return true;
+      const j = computedIndex.get(r);
+      return j !== undefined && postAggregate[j] === true;
+    });
+  });
+  const isPostAggregate = (name: string): boolean => {
+    const i = computedIndex.get(name);
+    return i !== undefined && postAggregate[i] === true;
+  };
+
+  // --- Dotted refs: one triple per node+property, in first-use order (SPEC §12 step 5).
+  // Refs on outer nodes share the main group's triple; refs on block-local nodes stay in their block.
+  const mainDotted = new Map<string, string>();
+  const mainDottedTriples: Triple[] = [];
+  const blockDotted = blocks.map(() => new Map<string, string>());
+  const blockDottedTriples: Triple[][] = blocks.map(() => []);
+  const register = (map: Map<string, string>, triples: Triple[], node: string, prop: string): void => {
     const key = `${node}.${prop}`;
-    let name = dotted.get(key);
-    if (name === undefined) {
-      name = `${node}_${prop}`;
-      dotted.set(key, name);
-      dottedTriples.push({ s: v(node), p: lookup(properties, prop, "property"), o: v(name) });
-    }
-    return v(name);
+    if (map.has(key)) return;
+    const name = `${node}_${prop}`;
+    map.set(key, name);
+    triples.push({ s: v(node), p: lookup(names.properties, prop, "property"), o: v(name) });
   };
-
-  // Row-level reference: node, field or dotted ref → variable.
-  const rowRef = (ref: string): Term => {
-    const [head, prop] = splitRef(ref);
-    if (prop !== undefined) return dottedVar(head, prop);
-    if (nodeVars.has(head) || fieldAliases.has(head)) return v(head);
-    throw new CompileError("INTERNAL", "", `reference '${ref}' is not row-level`);
-  };
-
-  // Aggregates: alias → expression. Built in IR order (registers dotted refs used in `of`).
-  const aggregates = new Map<string, Expr>();
-  const aggregateExpr = (a: Aggregate): Expr => ({
-    kind: "aggregate",
-    fn: a.fn.toUpperCase() as AggregateFunction,
-    distinct: a.distinct === true,
-    arg: a.of === undefined ? "*" : rowRef(a.of),
+  walkBody(plan, "", {
+    ref(ref, _path, ctx) {
+      const [head, prop] = splitRef(ref);
+      if (prop === undefined) return;
+      if (ctx.kind === "exclude" && blockNodes[ctx.block]!.has(head)) {
+        register(blockDotted[ctx.block]!, blockDottedTriples[ctx.block]!, head, prop);
+      } else {
+        register(mainDotted, mainDottedTriples, head, prop);
+      }
+    },
   });
 
-  // Post-aggregate reference (having, select, order_by): aggregate alias → its expression.
-  const postRef = (ref: string): Expr => aggregates.get(ref) ?? rowRef(ref);
+  // --- Resolvers.
+  const dottedTerm = (map: Map<string, string>, ref: string): Term => {
+    const name = map.get(ref);
+    return name === undefined ? internal(`dotted ref '${ref}' was not registered`) : v(name);
+  };
 
-  const literal = (op: LiteralOperand): Term => {
-    switch (op.type) {
+  /** Row-level reference in the main group: node, field, row-level computed, dotted ref. */
+  const rowRef: Resolver = (ref) => {
+    if (ref.includes(".")) return dottedTerm(mainDotted, ref);
+    if (nodeVars.has(ref) || fieldAliases.has(ref)) return v(ref);
+    if (computedIndex.has(ref) && !isPostAggregate(ref)) return v(ref);
+    return internal(`reference '${ref}' is not row-level`);
+  };
+
+  /** Row-level reference inside exclude block b: block-local names first, then the main group. */
+  const blockRef =
+    (b: number): Resolver =>
+    (ref) => {
+      const [head, prop] = splitRef(ref);
+      if (prop !== undefined) return dottedTerm(blockNodes[b]!.has(head) ? blockDotted[b]! : mainDotted, ref);
+      if (blockNodes[b]!.has(ref) || blockFields[b]!.has(ref)) return v(ref);
+      return rowRef(ref);
+    };
+
+  const aggregateExprs = new Map<string, Expr>();
+  const aggregateExpr = (name: string): Expr => {
+    let e = aggregateExprs.get(name);
+    if (e === undefined) {
+      const a = aggregateDefs.get(name)!;
+      e = {
+        kind: "aggregate",
+        fn: a.fn.toUpperCase() as AggregateFunction,
+        distinct: a.distinct === true,
+        arg: a.of === undefined ? "*" : rowRef(a.of),
+      };
+      aggregateExprs.set(name, e);
+    }
+    return e;
+  };
+
+  /** Post-aggregate reference (having, select, order_by, post-aggregate computed). */
+  const postExprs = new Map<string, Expr>();
+  const postRef: Resolver = (ref) => {
+    if (aggregateDefs.has(ref)) return aggregateExpr(ref);
+    if (isPostAggregate(ref)) {
+      let e = postExprs.get(ref);
+      if (e === undefined) {
+        e = expression(computed[computedIndex.get(ref)!]!.expr, postRef, NO_VALUE_POST);
+        postExprs.set(ref, e);
+      }
+      return e;
+    }
+    return rowRef(ref);
+  };
+
+  // --- Expressions.
+  const NO_VALUE_ROW: Expr = v("__none");
+  const NO_VALUE_POST: Expr = call("COALESCE");
+
+  const literal = (o: LiteralOperand): Term => {
+    switch (o.type) {
       case "string":
-        return lit(String(op.value), "string");
+        return lit(String(o.value), "string");
       case "integer":
-        return lit(String(op.value), "integer");
+        return lit(String(o.value), "integer");
       case "decimal":
-        return lit(decimalLexical(op.value as number), "decimal");
+        return lit(decimalLexical(o.value as number), "decimal");
       case "boolean":
-        return lit(String(op.value), "boolean");
+        return lit(String(o.value), "boolean");
       case "date":
-        return lit(String(op.value), "date");
+        return lit(String(o.value), "date");
       case "datetime":
-        return lit(String(op.value), "dateTime");
+        return lit(String(o.value), "dateTime");
       case "enum":
-        return iri(lookup(values, String(op.value), "value"));
+        return iri(lookup(names.values, String(o.value), "value"));
     }
   };
 
-  const operand = (op: Operand, resolveRef: (ref: string) => Expr): Expr =>
-    "ref" in op ? resolveRef(op.ref) : literal(op);
-
-  const condition = (c: Condition, resolveRef: (ref: string) => Expr): Expr => {
-    const sub = (x: Condition): Expr => condition(x, resolveRef);
-    const opnd = (x: Operand): Expr => operand(x, resolveRef);
+  function condition(c: Condition, resolve: Resolver, noValue: Expr): Expr {
+    const sub = (x: Condition): Expr => condition(x, resolve, noValue);
+    const operand = (x: PlanExpr): Expr => expression(x, resolve, noValue);
     if ("and" in c) return { kind: "op", op: "&&", args: c.and.map(sub) };
     if ("or" in c) return { kind: "op", op: "||", args: c.or.map(sub) };
     if ("not" in c) return { kind: "op", op: "!", args: [sub(c.not)] };
-    if ("cmp" in c) return { kind: "op", op: c.cmp, args: [opnd(c.left), opnd(c.right)] };
-    if ("in" in c) return { kind: "in", arg: opnd(c.in), list: c.values.map(opnd) };
+    if ("cmp" in c) return { kind: "op", op: c.cmp, args: [operand(c.left), operand(c.right)] };
+    if ("in" in c) return { kind: "in", arg: operand(c.in), list: c.values.map(operand) };
     if ("match" in c) {
       const text = lit(c.value, "string");
-      const subject: Expr = { kind: "call", fn: "STR", args: [opnd(c.left)] };
+      const subject = call("STR", operand(c.left));
       const ignoreCase = c.ignore_case === true;
       if (c.match === "regex") {
-        return { kind: "call", fn: "REGEX", args: ignoreCase ? [subject, text, lit("i", "string")] : [subject, text] };
+        return ignoreCase ? call("REGEX", subject, text, lit("i", "string")) : call("REGEX", subject, text);
       }
       const fn: BuiltIn = c.match === "contains" ? "CONTAINS" : c.match === "starts_with" ? "STRSTARTS" : "STRENDS";
-      const args: Expr[] = ignoreCase
-        ? [
-            { kind: "call", fn: "LCASE", args: [subject] },
-            { kind: "call", fn: "LCASE", args: [text] },
-          ]
-        : [subject, text];
-      return { kind: "call", fn, args };
+      return ignoreCase ? call(fn, call("LCASE", subject), call("LCASE", text)) : call(fn, subject, text);
     }
-    const target = opnd(c.is_set);
-    if (target.kind !== "var") {
-      throw new CompileError("INTERNAL", "", "is_set needs a variable; an aggregate cannot be tested with BOUND");
+    const target = operand(c.is_set);
+    if (target.kind !== "var") internal("is_set needs a variable; an aggregate cannot be tested with BOUND");
+    return call("BOUND", target);
+  }
+
+  function expression(e: PlanExpr, resolve: Resolver, noValue: Expr): Expr {
+    if ("ref" in e) return resolve(e.ref);
+    if ("value" in e) return literal(e);
+    if ("op" in e) {
+      return { kind: "op", op: e.op, args: [expression(e.left, resolve, noValue), expression(e.right, resolve, noValue)] };
     }
-    return { kind: "call", fn: "BOUND", args: [target] };
-  };
+    if (e.fn === "if") {
+      return fns.if(
+        condition(e.cond, resolve, noValue),
+        expression(e.then, resolve, noValue),
+        e.else === undefined ? noValue : expression(e.else, resolve, noValue),
+      );
+    }
+    return fns.call[e.fn](e.args.map((x) => expression(x, resolve, noValue)));
+  }
 
-  // --- Group slots, in SPEC §12 order --------------------------------------
+  // --- Main group.
+  const where = layout({
+    nodes: plan.nodes,
+    edges: plan.edges ?? [],
+    fields: plan.fields ?? [],
+    grouping: groupOptional(
+      plan.nodes.map((n) => n.var),
+      plan.edges ?? [],
+    ).grouping,
+    listVar: (i) => `__e${i}`,
+    names,
+  });
+  where.dottedTriples = mainDottedTriples;
+  computed.forEach((c, i) => {
+    if (!postAggregate[i]) where.binds.push({ variable: c.as, expr: expression(c.expr, rowRef, NO_VALUE_ROW) });
+  });
+  if (plan.filters) where.filter = condition(plan.filters, rowRef, NO_VALUE_ROW);
 
-  const groupValues: Values[] = [];
-  plan.nodes.forEach((n) => {
-    if (n.pin !== undefined) groupValues.push({ variable: n.var, iris: [...n.pin] });
+  blocks.forEach((block, b) => {
+    const g = layout({
+      nodes: block.nodes ?? [],
+      edges: block.edges ?? [],
+      fields: block.fields ?? [],
+      grouping: groupOptional(
+        (block.nodes ?? []).map((n) => n.var),
+        block.edges ?? [],
+      ).grouping,
+      listVar: (i) => `__x${b}_e${i}`,
+      names,
+    });
+    g.dottedTriples = blockDottedTriples[b]!;
+    if (block.filters) g.filter = condition(block.filters, blockRef(b), NO_VALUE_ROW);
+    where.notExists.push(g);
   });
 
-  const classTriples: Triple[] = plan.nodes.map((n) => ({
-    s: v(n.var),
-    p: RDF_TYPE,
-    o: iri(lookup(classes, n.class, "class")),
-  }));
-
-  const edgeTriples: Triple[] = (plan.edges ?? []).map((e: Edge, i) => {
-    const s = v(e.from);
-    const p = lookup(properties, e.property, "property");
-    if (e.to !== undefined) return { s, p, o: v(e.to) };
-    if (typeof e.to_value === "string") return { s, p, o: iri(lookup(values, e.to_value, "value")) };
-    const fresh = `__e${i}`;
-    groupValues.push({ variable: fresh, iris: e.to_value.map((x) => lookup(values, x, "value")) });
-    return { s, p, o: v(fresh) };
-  });
-
-  const fieldTriples: Triple[] = (plan.fields ?? []).map((f) => {
-    const [node, prop] = splitRef(f.ref);
-    return { s: v(node), p: lookup(properties, prop!, "property"), o: v(f.as) };
-  });
-
-  // Sections that may register dotted refs, in SPEC §12 step-5 scan order:
-  // (computed), filters, (exclude), group_by, aggregates, having, select, order_by.
-  const filter = plan.filters ? condition(plan.filters, rowRef) : undefined;
-  const groupBy = (plan.group_by ?? []).map(rowRef);
-  (plan.aggregates ?? []).forEach((a) => aggregates.set(a.as, aggregateExpr(a)));
-  const having = plan.having ? condition(plan.having, postRef) : undefined;
+  // --- Solution modifiers and projection.
+  const groupBy = (plan.group_by ?? []).map((r) => rowRef(r) as Term);
+  const having = plan.having ? condition(plan.having, postRef, NO_VALUE_POST) : undefined;
 
   const selected = new Set(plan.select ?? []);
+  const isAggregateValued = (name: string): boolean => aggregateDefs.has(name) || isPostAggregate(name);
   const projection: Projection[] = (plan.select ?? []).map((name) => {
-    const agg = aggregates.get(name);
-    if (agg !== undefined) return { kind: "expr", expr: agg, as: name };
+    if (isAggregateValued(name)) return { kind: "expr", expr: postRef(name), as: name };
     const term = rowRef(name);
-    if (term.kind !== "var") throw new CompileError("INTERNAL", "", `select '${name}' is not a variable`);
-    return { kind: "var", name: term.name };
+    return term.kind === "var" ? { kind: "var", name: term.name } : internal(`select '${name}' is not a variable`);
   });
 
-  // An aggregate alias that is selected is ordered by its variable; otherwise by its expression.
+  // A selected aggregate-valued name is ordered by its variable; otherwise by its expression.
   const orderBy = (plan.order_by ?? []).map((o) => ({
-    expr: aggregates.has(o.by) && selected.has(o.by) ? v(o.by) : postRef(o.by),
+    expr: isAggregateValued(o.by) && selected.has(o.by) ? v(o.by) : postRef(o.by),
     descending: o.dir === "desc",
   }));
-
-  const where: Group = {
-    values: groupValues,
-    classTriples,
-    edgeTriples,
-    fieldTriples,
-    dottedTriples,
-    ...(filter !== undefined && { filter }),
-  };
 
   return {
     queryType: plan.query_type,

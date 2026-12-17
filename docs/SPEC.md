@@ -80,6 +80,9 @@ Omitted arrays/objects mean "not used". Unknown keys are an error.
 - Direction must match the catalog (`from` = domain, `to` = range).
 - `to_value` with one value compiles to the constant IRI. With a list it compiles to the triple `?from <p> ?__e<i>` plus `VALUES ?__e<i> { <…> … }`, where `i` is the edge's index in its `edges` list (the `__` prefix cannot clash with an identifier). The fresh variable is never shared with a dotted ref of the same property.
 - **Optional rule:** an edge with `optional: true` introduces an *optional node* (`to`). The compiler emits one `OPTIONAL { … }` group containing: that edge, the optional node's class triple, and every edge/field whose `from`/`ref` node is that optional node (recursively). Nothing else.
+  - **Group nodes.** The optional node is in the group. A node reached by a non-optional edge from a group node joins the group when *all* its incoming edges come from group nodes; otherwise it stays in the enclosing group and the edge inside the OPTIONAL refers to it (a correlation). Pins, class triples, edges *from* group nodes and fields *on* group nodes (optional or not, as plain triples) go inside the group.
+  - **Order inside the group:** the introducing edge first, then the §12 order for the rest (pins, class triples, edges, fields, nested OPTIONALs for optional edges from group nodes). A `to_value` list on an edge inside the group puts its `VALUES` inside the group.
+  - An optional edge needs `to` (an optional `to_value` binds nothing). The optional node may have no other incoming edge, and inside an exclude block it must be a block-local node. A dotted ref may not name a group node (it would add a required triple outside the group): declare an optional field instead. Violations: `OPTIONAL_SCOPE` (C11).
 
 ## 4. Fields
 
@@ -130,7 +133,7 @@ Dotted-ref ambiguity rule: `a.b` is a subplan output if `a` is a subplan name, o
 - Allowed `fn`: `year, month, day, days_between, lower, upper, length, round, abs, coalesce, now, if`. Implementations live in `src/compiler/functions/`. The default (`standard`) set uses only SPARQL 1.1 built-ins so it works on every triplestore; a dialect file may override a function (e.g. a native day-difference function) for speed.
 - `days_between(a, b)` = b − a as an **integer number of days**. Standard implementation: difference of Julian Day Numbers computed from `YEAR/MONTH/DAY` with `FLOOR` (see golden 02 `expected.rq`):
   `JDN(d) = DAY(d) + FLOOR((153*m2 + 2)/5) + 365*y2 + FLOOR(y2/4) − FLOOR(y2/100) + FLOOR(y2/400) − 32045`, where `a = FLOOR((14 − MONTH(d))/12)`, `y2 = YEAR(d) + 4800 − a`, `m2 = MONTH(d) + 12a − 3`.
-- `if` without `else` produces **no value** (compile: `IF(cond, then, ?__none)` where `?__none` is never bound). Counts skip it.
+- `if` without `else` produces **no value**. Row-level (BIND): `IF(cond, then, ?__none)` where `?__none` is never bound. Post-aggregate (select expression, HAVING, ORDER BY): `IF(cond, then, COALESCE())` — an empty `COALESCE()` is an error, i.e. no value, and unlike `?__none` it is not an ungrouped variable. Counts skip it.
 - **Row-level computed** (no aggregate aliases inside) → `BIND(expr AS ?as)`, emitted after all required triples and OPTIONAL groups of its group.
 - **Post-aggregate computed** (references an aggregate alias, directly or via another post-aggregate computed) → a select expression `(expr AS ?as)` with aliases expanded to their aggregate expressions. Only allowed when the plan aggregates.
 
@@ -146,6 +149,8 @@ Dotted-ref ambiguity rule: `a.b` is a subplan output if `a` is a subplan name, o
 } ]
 ```
 Each block → `FILTER NOT EXISTS { … }`. Block-local nodes are visible only inside the block. Outer nodes may be referenced.
+
+Inside the block, §12 order applies to its own content: block-local pins and class triples, its edges and fields, dotted-ref triples of block-local nodes, its OPTIONAL groups, one FILTER for its `filters`. Outer nodes keep their class triples outside. A dotted ref to an outer node uses the outer group's shared triple (that is why §12 step 5 scans exclude blocks). A `to_value` list in block `b` uses variable `?__x<b>_e<i>`.
 
 ## 9. Group by, aggregates, having
 
@@ -213,6 +218,7 @@ Team 1 validates meaning (does the property belong to that class, is the join pa
 | C8 | Aggregates not used inside `filters` or row-level computed | `AGG_SCOPE` |
 | C9 | Subplan join vars exist on both sides and are in `plan.select` | `JOIN` |
 | C10 | `ask` has no select/order_by/limit | `ASK_SHAPE` |
+| C11 | Optional groups are translatable (§3 optional rule) | `OPTIONAL_SCOPE` |
 
 Every error is `CompileError { code, path, message }`, where `path` points into the JSON (e.g. `subplans[1].plan.edges[0].to`) so Team 1 can fix it.
 
@@ -220,7 +226,7 @@ Every error is `CompileError { code, path, message }`, where `path` points into 
 
 These rules make the checks above exact. Each one rejects input the compiler could not translate exactly; none adds meaning.
 
-**Order.** Checks run in the order C2, C1, config, C3, C10, C4, C6, C5, C9, C8, C7, each scanning the JSON in document order (the key order of §1, entering exclude blocks and subplans where they appear); the first failure is returned. `{"unsupported": …}` with any other key is `SCHEMA`.
+**Order.** Checks run in the order C2, C1, config, C3, C10, C4, C6, C5, C11, C9, C8, C7, each scanning the JSON in document order (the key order of §1, entering exclude blocks and subplans where they appear); the first failure is returned. `{"unsupported": …}` with any other key is `SCHEMA`.
 
 **Paths.** `a.b[2].c` notation, root = `""`. A missing or unknown key points at that key (e.g. `subplans[0].join.mode`). C3 points at the node (`nodes[1]`).
 
@@ -247,7 +253,9 @@ These rules make the checks above exact. Each one rejects input the compiler cou
 
 **Ask (C10, `ASK_SHAPE`).** Only `select`, `order_by` and `limit` are rejected.
 
-**Config.** `compiler-config.json` is checked against its shape (`prefixes`, `dialect`, `names.classes|properties|values`, all values strings, no unknown keys); a failure is `SCHEMA` with a path starting `config` (e.g. `config.names.classes`).
+**Optional groups (C11, `OPTIONAL_SCOPE`).** Checked per group context (each plan body and each exclude block): the `to` of an optional edge has no other incoming edge, and in an exclude block it is block-local; no dotted ref names a node that is in an optional group. Optional edges without `to` are `SCHEMA`.
+
+**Config.** `compiler-config.json` is checked against its shape (`prefixes`, `dialect` — currently only `standard` —, `names.classes|properties|values`, all values absolute IRIs, no unknown keys); a failure is `SCHEMA` with a path starting `config` (e.g. `config.names.classes`).
 
 Semantic rules owned by Team 1's validator (listed so both sides agree): edge direction/domain/range, type compatibility, connectivity, **grain** (no sum/avg of a coarser node's value across finer nodes) and **missing values** (no sum/avg/min/max over a value that depends on an optional field).
 

@@ -283,6 +283,10 @@ describe("config → SCHEMA under config", () => {
     expectError(BASE, "SCHEMA", "config.names", make(CONFIG, (c) => delete c.names));
   });
 
+  it("unknown dialect", () => {
+    expectError(BASE, "SCHEMA", "config.dialect", make(CONFIG, (c) => (c.dialect = "virtuoso")));
+  });
+
   it("name mapped to a non-IRI", () => {
     expectError(
       BASE,
