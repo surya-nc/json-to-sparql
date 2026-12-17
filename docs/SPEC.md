@@ -171,10 +171,11 @@ Inside the block, §12 order applies to its own content: block-local pins and cl
 }
 ```
 - One level deep. `plan.select` lists the exported names.
-- `join.on: []` = single-row subplan attached to every outer row (e.g. an overall average). `mode` is ignored for `on: []` (always inner).
-- **Renaming:** every variable inside the subplan is renamed `?<name>__<var>`, **except** inner join variables, which take the outer variable's name. Exported aliases become `?<name>__<alias>` and are referenced outside as `name.alias`.
+- `join.on: []` = single-row subplan attached to every outer row (e.g. an overall average). `mode` is ignored for `on: []` (always inner). To guarantee one row, such a subplan must have aggregates and no `group_by` (otherwise `JOIN`).
+- **Renaming:** every variable inside the subplan is renamed `?<name>__<var>`, **except** inner join variables, which take the outer variable's name. This includes generated variables (dotted refs `?<name>__o_order_date`, list variables `?<name>____e1`, `?<name>____none`). Exported aliases become `?<name>__<alias>` and are referenced outside as `name.alias`; an exported join variable is the outer variable itself. A selected subplan output is projected under its variable name (e.g. column `delays__worst_delay`).
 - `mode: inner` → `{ SELECT … }`; `mode: optional` → `OPTIONAL { SELECT … }`.
-- A single-row subplan that itself aggregates and has post-aggregate computed outputs compiles as nested SELECT (inner aggregates, outer computes).
+- A single-row subplan that itself aggregates and has post-aggregate computed outputs compiles as nested SELECT: the inner SELECT projects the aggregates (IR order) and carries the subplan's WHERE, `having`, `order_by`, `limit`, `offset`, `distinct`; the outer SELECT projects the exports, computed from the inner variables. Any other subplan compiles as one sub-SELECT, post-aggregate outputs expanded as in the main query.
+- Subplans are emitted in IR order at step 10 of the main group (§12).
 
 ## 11. Output
 
@@ -245,7 +246,7 @@ These rules make the checks above exact. Each one rejects input the compiler cou
 
 **Uniqueness (C6, `DUPLICATE`).** Besides §1: exclude-local nodes and fields may not reuse a name of the enclosing plan (they may repeat across different exclude blocks). Names that would collide with compiler-generated variables are rejected: a dotted ref `n.p` uses variable `n_p`, which may not equal any identifier or any other dotted-ref variable of the same plan; no identifier may start with `<subplan name>__`.
 
-**Join (C9, `JOIN`).** `outer` is a row-level name of the main plan (node, field or row-level computed). `inner` is a row-level name of the subplan that appears in its `plan.select`. The same `outer` or the same `inner` may not appear twice in one `join.on`.
+**Join (C9, `JOIN`).** `outer` is a row-level name of the main plan (node, field or row-level computed). `inner` is a row-level name of the subplan that appears in its `plan.select`. The same `outer` or the same `inner` may not appear twice in one `join.on`. A subplan with `join.on: []` must have aggregates and no `group_by` (path `subplans[i].join.on`).
 
 **Aggregate scope (C8, `AGG_SCOPE`).** An *aggregate-valued* name is an aggregate alias or a post-aggregate computed. It may not be used in `filters`, in exclude blocks, in an aggregate's `of`, or in `group_by`.
 
@@ -271,4 +272,4 @@ Semantic rules owned by Team 1's validator (listed so both sides agree): edge di
 | `expected.rq` | Reference SPARQL (hand-written; semantics matter, not exact text) |
 | `expected-results.json` | Rows the query must return — **the real pass criterion** |
 
-A golden test passes when `compile(input.json, compiler-config.json)` executed on `kg.ttl` returns exactly `expected-results.json` (row order significant when `order_by` is set). After the first pass, the compiler's output is snapshotted to `actual.rq` to detect unintended changes.
+A golden test passes when `compile(input.json, compiler-config.json)` executed on `kg.ttl` returns exactly `expected-results.json` (row order significant when `order_by` is set). After the first pass, the compiler's output is snapshotted to `actual.rq` to detect unintended changes: the snapshot test compares byte-for-byte; `npm run snapshot` rewrites the files on purpose. `actual.rq` is checked out with LF line endings (`.gitattributes`).

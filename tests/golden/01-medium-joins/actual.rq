@@ -1,0 +1,34 @@
+PREFIX ex: <http://example.org/onto#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?product_name (SUM(?units_each) AS ?units_sold) (COUNT(DISTINCT ?o) AS ?orders) WHERE {
+  VALUES ?cat {
+    <http://example.org/data/category/electronics>
+  }
+  VALUES ?w {
+    <http://example.org/data/warehouse/W1>
+  }
+  VALUES ?city {
+    <http://example.org/data/city/mumbai>
+  }
+  ?p <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Product.
+  ?cat <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Category.
+  ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderLine.
+  ?o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Order.
+  ?w <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Warehouse.
+  ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Customer.
+  ?city <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:City.
+  ?p ex:category ?cat.
+  ?l ex:product ?p.
+  ?o ex:has_line ?l;
+    ex:shipped_from ?w;
+    ex:customer ?c.
+  ?c ex:city ?city.
+  ?o ex:status ex:Delivered.
+  ?p ex:name ?product_name.
+  ?l ex:quantity ?units_each.
+  ?o ex:order_date ?o_order_date.
+  FILTER((?o_order_date >= "2024-01-01"^^xsd:date) && (?o_order_date < "2025-01-01"^^xsd:date))
+}
+GROUP BY ?p ?product_name
+ORDER BY DESC (?units_sold)
+LIMIT 100

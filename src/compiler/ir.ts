@@ -83,11 +83,12 @@ export interface Group {
   filter?: Expr;
   /** 9. one FILTER NOT EXISTS per exclude block */
   notExists: Group[];
-  // 10. subplans: phase 5.
+  /** 10. subplans (IR order): `{ SELECT … }`, or `OPTIONAL { SELECT … }` when optional */
+  subqueries: { optional: boolean; query: SelectIR }[];
 }
 
-export interface NormalizedPlan {
-  queryType: "select" | "ask";
+/** A SELECT: the main query body, or a subplan's sub-SELECT. */
+export interface SelectIR {
   where: Group;
   /** select order; empty for ask */
   projection: Projection[];
@@ -98,6 +99,10 @@ export interface NormalizedPlan {
   orderBy: { expr: Expr; descending: boolean }[];
   limit?: number;
   offset?: number;
+}
+
+export interface NormalizedPlan extends SelectIR {
+  queryType: "select" | "ask";
   prefixes: Record<string, string>;
 }
 
@@ -122,5 +127,68 @@ export function emptyGroup(): Group {
     optionals: [],
     binds: [],
     notExists: [],
+    subqueries: [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Renaming (subplans, SPEC §10)
+// ---------------------------------------------------------------------------
+
+function renameTerm<T extends Term>(t: T, f: (name: string) => string): T {
+  return t.kind === "var" ? { ...t, name: f(t.name) } : t;
+}
+
+function renameExpr(e: Expr, f: (name: string) => string): Expr {
+  switch (e.kind) {
+    case "var":
+    case "iri":
+    case "literal":
+      return renameTerm(e, f);
+    case "op":
+      return { ...e, args: e.args.map((x) => renameExpr(x, f)) };
+    case "in":
+      return { ...e, arg: renameExpr(e.arg, f), list: e.list.map((x) => renameExpr(x, f)) };
+    case "call":
+      return { ...e, args: e.args.map((x) => renameExpr(x, f)) };
+    case "aggregate":
+      return { ...e, arg: e.arg === "*" ? "*" : renameExpr(e.arg, f) };
+  }
+}
+
+function renameTriple(t: Triple, f: (name: string) => string): Triple {
+  return { s: renameTerm(t.s, f), p: t.p, o: renameTerm(t.o, f) };
+}
+
+function renameGroup(g: Group, f: (name: string) => string): Group {
+  const triples = (ts: Triple[]): Triple[] => ts.map((t) => renameTriple(t, f));
+  return {
+    ...(g.lead !== undefined && { lead: renameTriple(g.lead, f) }),
+    values: g.values.map((x) => ({ variable: f(x.variable), iris: [...x.iris] })),
+    classTriples: triples(g.classTriples),
+    edgeTriples: triples(g.edgeTriples),
+    fieldTriples: triples(g.fieldTriples),
+    dottedTriples: triples(g.dottedTriples),
+    optionals: g.optionals.map((x) => renameGroup(x, f)),
+    binds: g.binds.map((b) => ({ variable: f(b.variable), expr: renameExpr(b.expr, f) })),
+    ...(g.filter !== undefined && { filter: renameExpr(g.filter, f) }),
+    notExists: g.notExists.map((x) => renameGroup(x, f)),
+    subqueries: g.subqueries.map((x) => ({ optional: x.optional, query: renameSelect(x.query, f) })),
+  };
+}
+
+/** Rename every variable of a SELECT (patterns, projection and modifiers). */
+export function renameSelect(s: SelectIR, f: (name: string) => string): SelectIR {
+  return {
+    where: renameGroup(s.where, f),
+    projection: s.projection.map((p) =>
+      p.kind === "var" ? { kind: "var", name: f(p.name) } : { kind: "expr", expr: renameExpr(p.expr, f), as: f(p.as) },
+    ),
+    distinct: s.distinct,
+    groupBy: s.groupBy.map((t) => renameTerm(t, f)),
+    ...(s.having !== undefined && { having: renameExpr(s.having, f) }),
+    orderBy: s.orderBy.map((o) => ({ expr: renameExpr(o.expr, f), descending: o.descending })),
+    ...(s.limit !== undefined && { limit: s.limit }),
+    ...(s.offset !== undefined && { offset: s.offset }),
   };
 }

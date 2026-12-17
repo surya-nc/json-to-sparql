@@ -476,6 +476,13 @@ function checkJoins(plan: Plan, scopes: Map<PlanBody, Scope>): void {
   plan.subplans?.forEach((s, si) => {
     const innerScope = scopes.get(s.plan)!;
     const exported = new Set(s.plan.select ?? []);
+    if (s.join.on.length === 0 && (!(s.plan.aggregates?.length) || (s.plan.group_by?.length ?? 0) > 0)) {
+      throw new CompileError(
+        "JOIN",
+        at("", "subplans", si, "join", "on"),
+        `subplan '${s.name}' has join.on: [] but is not single-row; it needs aggregates and no group_by (or join it on a variable)`,
+      );
+    }
     const outers = new Set<string>();
     const inners = new Set<string>();
     s.join.on.forEach((pair, j) => {

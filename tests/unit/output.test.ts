@@ -1,7 +1,7 @@
 /** select, distinct, limit, offset, ask (SPEC §11), determinism (§12.2) and fail-closed behaviour. */
 import { describe, expect, it } from "vitest";
 import { listGoldenCases } from "../support/golden.js";
-import { ask, BASE, expectCompileError2, make, run, sparql } from "./helpers.js";
+import { ask, BASE, make, run, sparql } from "./helpers.js";
 
 describe("select", () => {
   it("projects in the listed order: nodes, fields, dotted refs", () => {
@@ -74,12 +74,5 @@ describe("guarantees", () => {
       "PREFIX ex: <http://example.org/onto#>",
       "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>",
     ]);
-  });
-});
-
-describe("constructs of later phases fail closed", () => {
-  it("golden 02 (subplans) is not compiled yet", () => {
-    const g = listGoldenCases().find((x) => x.name === "02-every-feature")!;
-    expectCompileError2(g.input, "INTERNAL", "subplans[0]");
   });
 });

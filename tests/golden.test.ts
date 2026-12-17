@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compile } from "../src/index.js";
 import {
@@ -8,9 +9,6 @@ import {
 } from "./support/golden.js";
 
 const cases = listGoldenCases();
-
-/** Goldens that need constructs not implemented yet. TODO(phase 5): empty this set. */
-const PENDING = new Set(["02-every-feature"]);
 
 describe("golden tests", () => {
   it("finds at least one golden folder", () => {
@@ -27,13 +25,19 @@ describe("golden tests", () => {
       );
     });
 
-    it.skipIf(PENDING.has(golden.name))("compile(input.json, compiler-config.json) on kg.ttl returns expected-results.json", () => {
+    // The real pass criterion (SPEC §14): the compiled query returns the expected rows.
+    it("compile(input.json, compiler-config.json) on kg.ttl returns expected-results.json", () => {
       const sparql = compile(golden.input, golden.config);
       const store = loadStore(golden.kg);
       const rows = selectRows(store, sparql);
       expect(normalizeRows(rows, golden.ordered)).toEqual(
         normalizeRows(golden.expectedRows, golden.ordered),
       );
+    });
+
+    // Detects unintended output changes. Update on purpose with `npm run snapshot`.
+    it("compiled SPARQL matches actual.rq byte-for-byte", async () => {
+      await expect(compile(golden.input, golden.config)).toMatchFileSnapshot(join(golden.dir, "actual.rq"));
     });
   });
 });

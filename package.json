@@ -11,7 +11,8 @@
   "scripts": {
     "test": "vitest run",
     "golden": "vitest run tests/golden.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "snapshot": "vitest run tests/golden.test.ts -u"
   },
   "dependencies": {
     "ajv": "^8.20.0",

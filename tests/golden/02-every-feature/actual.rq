@@ -1,0 +1,106 @@
+PREFIX ex: <http://example.org/onto#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?customer_name ?phone ?manager_name (COUNT(DISTINCT ?o) AS ?orders) (SUM(?line_revenue) AS ?revenue) (AVG(?line_revenue) AS ?avg_line_value) ((SUM(?line_revenue)) - (COALESCE(?prev__revenue_2023, 0 )) AS ?revenue_change) (COUNT(DISTINCT ?late_order) AS ?late_orders) ?delays__worst_delay ((COUNT(DISTINCT ?express_order)) / (COUNT(DISTINCT ?o)) AS ?express_share) (MIN(?o_order_date) AS ?first_order) ?overall__avg_customer_revenue WHERE {
+  VALUES ?city {
+    <http://example.org/data/city/mumbai>
+    <http://example.org/data/city/pune>
+  }
+  ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Customer.
+  ?city <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:City.
+  ?o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Order.
+  ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderLine.
+  ?p <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Product.
+  ?st <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderStatus.
+  ?pr <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Priority.
+  ?o ex:customer ?c.
+  ?c ex:city ?city.
+  ?o ex:has_line ?l.
+  ?l ex:product ?p.
+  ?o ex:status ?st;
+    ex:priority ?pr.
+  ?c ex:name ?customer_name.
+  ?l ex:quantity ?qty;
+    ex:unit_price ?price.
+  ?p ex:name ?product_name.
+  ?o ex:due_date ?o_due_date;
+    ex:order_date ?o_order_date.
+  OPTIONAL {
+    ?c ex:account_manager ?m.
+    ?m <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Employee;
+      ex:name ?manager_name.
+  }
+  OPTIONAL { ?c ex:phone ?phone. }
+  OPTIONAL { ?o ex:delivered_at ?delivered_at. }
+  BIND(?qty * ?price AS ?line_revenue)
+  BIND((((((((DAY(?delivered_at)) + (FLOOR(((153  * (((MONTH(?delivered_at)) + (12  * (FLOOR((14  - (MONTH(?delivered_at))) / 12 )))) - 3 )) + 2 ) / 5 ))) + (365  * (((YEAR(?delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delivered_at))) / 12 ))))) + (FLOOR((((YEAR(?delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delivered_at))) / 12 ))) / 4 ))) - (FLOOR((((YEAR(?delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delivered_at))) / 12 ))) / 100 ))) + (FLOOR((((YEAR(?delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delivered_at))) / 12 ))) / 400 ))) - 32045 ) - (((((((DAY(?o_due_date)) + (FLOOR(((153  * (((MONTH(?o_due_date)) + (12  * (FLOOR((14  - (MONTH(?o_due_date))) / 12 )))) - 3 )) + 2 ) / 5 ))) + (365  * (((YEAR(?o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?o_due_date))) / 12 ))))) + (FLOOR((((YEAR(?o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?o_due_date))) / 12 ))) / 4 ))) - (FLOOR((((YEAR(?o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?o_due_date))) / 12 ))) / 100 ))) + (FLOOR((((YEAR(?o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?o_due_date))) / 12 ))) / 400 ))) - 32045 ) AS ?days_late)
+  BIND(IF((BOUND(?delivered_at)) && (?days_late > 0 ), ?o, ?__none) AS ?late_order)
+  BIND(IF(?pr = ex:Express, ?o, ?__none) AS ?express_order)
+  FILTER((((?o_order_date >= "2024-01-01"^^xsd:date) && (?o_order_date < "2025-01-01"^^xsd:date)) && (?st IN(ex:Delivered, ex:Shipped))) && (!(CONTAINS(LCASE(STR(?product_name)), LCASE("refurbished")))))
+  FILTER(NOT EXISTS {
+    ?x <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:ReturnRequest;
+      ex:return_of ?o;
+      ex:return_status ex:Approved.
+  })
+  {
+    SELECT (?overall__total / ?overall__customers AS ?overall__avg_customer_revenue) WHERE {
+      {
+        SELECT (SUM(?overall__line_revenue) AS ?overall__total) (COUNT(DISTINCT ?overall__c) AS ?overall__customers) WHERE {
+          ?overall__o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Order.
+          ?overall__c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Customer.
+          ?overall__l <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderLine.
+          ?overall__st <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderStatus.
+          ?overall__o ex:customer ?overall__c;
+            ex:has_line ?overall__l;
+            ex:status ?overall__st.
+          ?overall__l ex:quantity ?overall__qty;
+            ex:unit_price ?overall__price.
+          ?overall__o ex:order_date ?overall__o_order_date.
+          BIND(?overall__qty * ?overall__price AS ?overall__line_revenue)
+          FILTER(((?overall__o_order_date >= "2024-01-01"^^xsd:date) && (?overall__o_order_date < "2025-01-01"^^xsd:date)) && (?overall__st IN(ex:Delivered, ex:Shipped)))
+        }
+      }
+    }
+  }
+  OPTIONAL {
+    SELECT ?c (SUM(?prev__line_revenue) AS ?prev__revenue_2023) WHERE {
+      ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Customer.
+      ?prev__o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Order.
+      ?prev__l <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderLine.
+      ?prev__st <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderStatus.
+      ?prev__o ex:customer ?c;
+        ex:has_line ?prev__l;
+        ex:status ?prev__st.
+      ?prev__l ex:quantity ?prev__qty;
+        ex:unit_price ?prev__price.
+      ?prev__o ex:order_date ?prev__o_order_date.
+      BIND(?prev__qty * ?prev__price AS ?prev__line_revenue)
+      FILTER(((?prev__o_order_date >= "2023-01-01"^^xsd:date) && (?prev__o_order_date < "2024-01-01"^^xsd:date)) && (?prev__st IN(ex:Delivered, ex:Shipped)))
+    }
+    GROUP BY ?c
+  }
+  OPTIONAL {
+    SELECT ?c (MAX(?delays__days_late) AS ?delays__worst_delay) WHERE {
+      ?c <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Customer.
+      ?delays__o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:Order.
+      ?delays__st <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:OrderStatus.
+      ?delays__o ex:customer ?c;
+        ex:status ?delays__st;
+        ex:delivered_at ?delays__delivered_at;
+        ex:due_date ?delays__o_due_date;
+        ex:order_date ?delays__o_order_date.
+      BIND((((((((DAY(?delays__delivered_at)) + (FLOOR(((153  * (((MONTH(?delays__delivered_at)) + (12  * (FLOOR((14  - (MONTH(?delays__delivered_at))) / 12 )))) - 3 )) + 2 ) / 5 ))) + (365  * (((YEAR(?delays__delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__delivered_at))) / 12 ))))) + (FLOOR((((YEAR(?delays__delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__delivered_at))) / 12 ))) / 4 ))) - (FLOOR((((YEAR(?delays__delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__delivered_at))) / 12 ))) / 100 ))) + (FLOOR((((YEAR(?delays__delivered_at)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__delivered_at))) / 12 ))) / 400 ))) - 32045 ) - (((((((DAY(?delays__o_due_date)) + (FLOOR(((153  * (((MONTH(?delays__o_due_date)) + (12  * (FLOOR((14  - (MONTH(?delays__o_due_date))) / 12 )))) - 3 )) + 2 ) / 5 ))) + (365  * (((YEAR(?delays__o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__o_due_date))) / 12 ))))) + (FLOOR((((YEAR(?delays__o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__o_due_date))) / 12 ))) / 4 ))) - (FLOOR((((YEAR(?delays__o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__o_due_date))) / 12 ))) / 100 ))) + (FLOOR((((YEAR(?delays__o_due_date)) + 4800 ) - (FLOOR((14  - (MONTH(?delays__o_due_date))) / 12 ))) / 400 ))) - 32045 ) AS ?delays__days_late)
+      FILTER(((?delays__o_order_date >= "2024-01-01"^^xsd:date) && (?delays__o_order_date < "2025-01-01"^^xsd:date)) && (?delays__st IN(ex:Delivered, ex:Shipped)))
+      FILTER(NOT EXISTS {
+        ?delays__x <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ex:ReturnRequest;
+          ex:return_of ?delays__o;
+          ex:return_status ex:Approved.
+      })
+    }
+    GROUP BY ?c
+  }
+}
+GROUP BY ?c ?customer_name ?phone ?manager_name ?overall__avg_customer_revenue ?prev__revenue_2023 ?delays__worst_delay
+HAVING (((SUM(?line_revenue)) > ?overall__avg_customer_revenue) || ((COUNT(DISTINCT ?o)) >= 3 ))
+ORDER BY DESC (?revenue)
+OFFSET 0
+LIMIT 10

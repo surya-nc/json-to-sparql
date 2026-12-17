@@ -18,6 +18,7 @@ import {
   iri,
   lit,
   RDF_TYPE,
+  renameSelect,
   v,
   type AggregateFunction,
   type BuiltIn,
@@ -25,6 +26,7 @@ import {
   type Group,
   type NormalizedPlan,
   type Projection,
+  type SelectIR,
   type Term,
   type Triple,
 } from "./ir.js";
@@ -39,6 +41,7 @@ import type {
   LiteralOperand,
   Node,
   Plan,
+  PlanBody,
 } from "../types.js";
 
 export type { NormalizedPlan } from "./ir.js";
@@ -56,13 +59,6 @@ function lookup(map: Record<string, string>, name: string, what: string): string
 export function decimalLexical(n: number): string {
   if (!Number.isFinite(n)) internal(`non-finite decimal ${n}`);
   return n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
-}
-
-/** Reject constructs that later phases implement, instead of skipping them. */
-function rejectUnimplemented(plan: Plan): void {
-  if (plan.subplans?.length) {
-    throw new CompileError("INTERNAL", "subplans[0]", "subplans are not implemented yet (phase 5)");
-  }
 }
 
 type Resolver = (ref: string) => Expr;
@@ -138,10 +134,28 @@ function layout(input: LayoutInput): Group {
 // Normalize
 // ---------------------------------------------------------------------------
 
-export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
-  rejectUnimplemented(plan);
-  const fns: FunctionSet = functionsFor(config.dialect);
+/** Maps a subplan output `name.alias` to its variable, or undefined when `name` is not a subplan. */
+type SubplanOutputs = (subplan: string, alias: string) => string | undefined;
+
+/**
+ * Normalize one plan body (the main plan or a subplan's plan) into a SELECT.
+ * Variables keep their IR names; subplans rename afterwards (renameSelect).
+ * `nested`: single-row subplan with post-aggregate outputs (SPEC §10) —
+ * inner SELECT projects the aggregates, outer SELECT computes the exports.
+ */
+function normalizeBody(
+  body: PlanBody,
+  config: CompilerConfig,
+  fns: FunctionSet,
+  outputs: SubplanOutputs,
+  nested: boolean,
+): SelectIR {
+  const plan = body;
   const { names } = config;
+  const isSubplanRef = (ref: string): boolean => {
+    const [head, prop] = splitRef(ref);
+    return prop !== undefined && outputs(head, prop) !== undefined;
+  };
 
   const nodeVars = new Set(plan.nodes.map((n) => n.var));
   const fieldAliases = new Set((plan.fields ?? []).map((f) => f.as));
@@ -187,7 +201,7 @@ export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
   walkBody(plan, "", {
     ref(ref, _path, ctx) {
       const [head, prop] = splitRef(ref);
-      if (prop === undefined) return;
+      if (prop === undefined || isSubplanRef(ref)) return;
       if (ctx.kind === "exclude" && blockNodes[ctx.block]!.has(head)) {
         register(blockDotted[ctx.block]!, blockDottedTriples[ctx.block]!, head, prop);
       } else {
@@ -204,7 +218,11 @@ export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
 
   /** Row-level reference in the main group: node, field, row-level computed, dotted ref. */
   const rowRef: Resolver = (ref) => {
-    if (ref.includes(".")) return dottedTerm(mainDotted, ref);
+    const [head, prop] = splitRef(ref);
+    if (prop !== undefined) {
+      const output = outputs(head, prop);
+      return output !== undefined ? v(output) : dottedTerm(mainDotted, ref);
+    }
     if (nodeVars.has(ref) || fieldAliases.has(ref)) return v(ref);
     if (computedIndex.has(ref) && !isPostAggregate(ref)) return v(ref);
     return internal(`reference '${ref}' is not row-level`);
@@ -215,7 +233,7 @@ export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
     (b: number): Resolver =>
     (ref) => {
       const [head, prop] = splitRef(ref);
-      if (prop !== undefined) return dottedTerm(blockNodes[b]!.has(head) ? blockDotted[b]! : mainDotted, ref);
+      if (prop !== undefined) return blockNodes[b]!.has(head) ? dottedTerm(blockDotted[b]!, ref) : rowRef(ref);
       if (blockNodes[b]!.has(ref) || blockFields[b]!.has(ref)) return v(ref);
       return rowRef(ref);
     };
@@ -366,8 +384,7 @@ export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
     descending: o.dir === "desc",
   }));
 
-  return {
-    queryType: plan.query_type,
+  const select: SelectIR = {
     where,
     projection,
     distinct: plan.distinct === true,
@@ -376,6 +393,65 @@ export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
     orderBy,
     ...(plan.limit !== undefined && { limit: plan.limit }),
     ...(plan.offset !== undefined && { offset: plan.offset }),
-    prefixes: { ...config.prefixes },
   };
+  if (!nested) return select;
+
+  // Nested single-row SELECT: inner projects the aggregates (IR order), outer computes the exports from them.
+  const inner: SelectIR = {
+    ...select,
+    projection: (plan.aggregates ?? []).map((a) => ({ kind: "expr", expr: aggregateExpr(a.as), as: a.as })),
+  };
+  const outerExprs = new Map<string, Expr>();
+  const outerRef: Resolver = (ref) => {
+    if (aggregateDefs.has(ref)) return v(ref);
+    if (!isPostAggregate(ref)) return internal(`single-row subplan exports non-aggregate '${ref}'`);
+    let e = outerExprs.get(ref);
+    if (e === undefined) {
+      e = expression(computed[computedIndex.get(ref)!]!.expr, outerRef, NO_VALUE_POST);
+      outerExprs.set(ref, e);
+    }
+    return e;
+  };
+  const outerWhere = emptyGroup();
+  outerWhere.subqueries.push({ optional: false, query: inner });
+  return {
+    where: outerWhere,
+    projection: (plan.select ?? []).map((name) =>
+      aggregateDefs.has(name) ? { kind: "var", name } : { kind: "expr", expr: outerRef(name), as: name },
+    ),
+    distinct: false,
+    groupBy: [],
+    orderBy: [],
+  };
+}
+
+/** Normalize a checked plan: the main body, with each subplan as a renamed sub-SELECT (SPEC §10). */
+export function normalize(plan: Plan, config: CompilerConfig): NormalizedPlan {
+  const fns = functionsFor(config.dialect);
+  const subplans = new Map((plan.subplans ?? []).map((s) => [s.name, s]));
+
+  /** Variable of an exported name: the outer variable for a join variable, `<name>__<alias>` otherwise. */
+  const outputs: SubplanOutputs = (name, alias) => {
+    const s = subplans.get(name);
+    if (s === undefined) return undefined;
+    return s.join.on.find((pair) => pair.inner === alias)?.outer ?? `${name}__${alias}`;
+  };
+
+  const main = normalizeBody(plan, config, fns, outputs, false);
+
+  for (const s of plan.subplans ?? []) {
+    const exportsPostAggregate = (s.plan.select ?? []).some(
+      (name) =>
+        !(s.plan.aggregates ?? []).some((a) => a.as === name) && (s.plan.computed ?? []).some((c) => c.as === name),
+    );
+    const nested = s.join.on.length === 0 && exportsPostAggregate;
+    const body = normalizeBody(s.plan, config, fns, () => undefined, nested);
+    const joinNames = new Map(s.join.on.map((pair) => [pair.inner, pair.outer]));
+    main.where.subqueries.push({
+      optional: s.join.on.length > 0 && s.join.mode === "optional",
+      query: renameSelect(body, (name) => joinNames.get(name) ?? `${s.name}__${name}`),
+    });
+  }
+
+  return { ...main, queryType: plan.query_type, prefixes: { ...config.prefixes } };
 }

@@ -7,7 +7,7 @@
 import { DataFactory } from "rdf-data-factory";
 import sparqljs from "sparqljs";
 import type * as S from "sparqljs";
-import type { Expr, Group, NormalizedPlan, Term, Triple } from "./ir.js";
+import type { Expr, Group, NormalizedPlan, SelectIR, Term, Triple } from "./ir.js";
 
 const factory = new DataFactory();
 
@@ -92,13 +92,17 @@ export function group(g: Group): S.Pattern[] {
       expression: operation("notexists", [{ type: "group", patterns: group(block) }]),
     });
   }
+  for (const sub of g.subqueries) {
+    const query = select(sub.query, {});
+    patterns.push(sub.optional ? { type: "optional", patterns: [query] } : { type: "group", patterns: [query] });
+  }
   return patterns;
 }
 
 /** Solution modifiers SPARQL 1.1 allows on both SELECT and ASK. */
 type Modifiers = Pick<S.SelectQuery, "group" | "having" | "order" | "limit" | "offset">;
 
-function modifiers(plan: NormalizedPlan): Modifiers {
+function modifiers(plan: SelectIR): Modifiers {
   const out: Modifiers = {};
   if (plan.groupBy.length > 0) out.group = plan.groupBy.map((t) => ({ expression: term(t) }));
   if (plan.having !== undefined) out.having = [expression(plan.having)];
@@ -113,25 +117,27 @@ function modifiers(plan: NormalizedPlan): Modifiers {
   return out;
 }
 
-export function build(plan: NormalizedPlan): S.SelectQuery | (S.AskQuery & Modifiers) {
-  const base = {
-    type: "query" as const,
-    prefixes: { ...plan.prefixes },
-    where: group(plan.where),
-  };
-  if (plan.queryType === "ask") {
-    return { ...base, queryType: "ASK", ...modifiers(plan) };
-  }
-  const variables: S.Variable[] = plan.projection.map((p) =>
+/** A SELECT query: the main query, or a sub-SELECT (empty prefixes). */
+function select(s: SelectIR, prefixes: Record<string, string>): S.SelectQuery {
+  const variables: S.Variable[] = s.projection.map((p) =>
     p.kind === "var"
       ? factory.variable(p.name)
       : { expression: expression(p.expr), variable: factory.variable(p.as) },
   );
   return {
-    ...base,
+    type: "query",
+    prefixes,
     queryType: "SELECT",
     variables,
-    ...(plan.distinct && { distinct: true }),
-    ...modifiers(plan),
+    where: group(s.where),
+    ...(s.distinct && { distinct: true }),
+    ...modifiers(s),
   };
+}
+
+export function build(plan: NormalizedPlan): S.SelectQuery | (S.AskQuery & Modifiers) {
+  if (plan.queryType === "ask") {
+    return { type: "query", prefixes: { ...plan.prefixes }, queryType: "ASK", where: group(plan.where), ...modifiers(plan) };
+  }
+  return select(plan, { ...plan.prefixes });
 }
