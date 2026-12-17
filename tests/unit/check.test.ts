@@ -107,7 +107,10 @@ describe("check: valid input", () => {
 
   it("compile() runs check first", () => {
     expect(() => compile({ unsupported: "no" }, CONFIG)).toThrow(expect.objectContaining({ code: "UNSUPPORTED" }));
-    expect(() => compile(BASE, CONFIG)).toThrow(expect.objectContaining({ code: "INTERNAL" }));
+    expect(() => compile(make(BASE, (p) => (p.nodes[0].class = "Client")), CONFIG)).toThrow(
+      expect.objectContaining({ code: "UNKNOWN_NAME" }),
+    );
+    expect(typeof compile(BASE, CONFIG)).toBe("string");
   });
 });
 
@@ -189,6 +192,18 @@ describe("C1 schema → SCHEMA", () => {
       make(BASE, (p) => (p.filters = { is_set: { ref: "customer_name" }, extra: true })),
       "SCHEMA",
       "filters.extra",
+    );
+  });
+
+  it("is_set on a literal", () => {
+    expectError(
+      make(BASE, (p) => (p.filters = { is_set: { value: 1, type: "integer" } })),
+      "SCHEMA",
+      "filters.is_set.ref",
+    );
+    expect(errorOf(make(BASE, (p) => (p.filters = { is_set: { value: 1, type: "integer" } })))).toHaveProperty(
+      "message",
+      expect.stringContaining("BOUND needs a variable"),
     );
   });
 

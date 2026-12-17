@@ -9,6 +9,9 @@ import {
 
 const cases = listGoldenCases();
 
+/** Goldens that need constructs not implemented yet. TODO(phase 5): empty this set. */
+const PENDING = new Set(["02-every-feature"]);
+
 describe("golden tests", () => {
   it("finds at least one golden folder", () => {
     expect(cases.length).toBeGreaterThan(0);
@@ -24,8 +27,7 @@ describe("golden tests", () => {
       );
     });
 
-    // TODO(phase 3: golden 01, phase 5: golden 02): enable once compile() is implemented.
-    it.skip("compile(input.json, compiler-config.json) on kg.ttl returns expected-results.json", () => {
+    it.skipIf(PENDING.has(golden.name))("compile(input.json, compiler-config.json) on kg.ttl returns expected-results.json", () => {
       const sparql = compile(golden.input, golden.config);
       const store = loadStore(golden.kg);
       const rows = selectRows(store, sparql);

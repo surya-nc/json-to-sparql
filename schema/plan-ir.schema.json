@@ -291,7 +291,15 @@
                   "then": {
                     "type": "object",
                     "required": ["is_set"],
-                    "properties": { "is_set": { "$ref": "#/$defs/operand" } },
+                    "properties": {
+                      "is_set": {
+                        "x-message": "is_set needs a { \"ref\": … } operand (BOUND needs a variable)",
+                        "type": "object",
+                        "required": ["ref"],
+                        "properties": { "ref": { "$ref": "#/$defs/ref" } },
+                        "additionalProperties": false
+                      }
+                    },
                     "additionalProperties": false
                   },
                   "else": {

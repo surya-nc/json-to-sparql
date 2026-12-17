@@ -78,7 +78,7 @@ Omitted arrays/objects mean "not used". Unknown keys are an error.
 ```
 - Exactly one of `to` / `to_value`.
 - Direction must match the catalog (`from` = domain, `to` = range).
-- `to_value` with a list compiles to `VALUES` on a fresh variable (or `IN` filter); with one value, to the constant IRI.
+- `to_value` with one value compiles to the constant IRI. With a list it compiles to the triple `?from <p> ?__e<i>` plus `VALUES ?__e<i> { <…> … }`, where `i` is the edge's index in its `edges` list (the `__` prefix cannot clash with an identifier). The fresh variable is never shared with a dotted ref of the same property.
 - **Optional rule:** an edge with `optional: true` introduces an *optional node* (`to`). The compiler emits one `OPTIONAL { … }` group containing: that edge, the optional node's class triple, and every edge/field whose `from`/`ref` node is that optional node (recursively). Nothing else.
 
 ## 4. Fields
@@ -114,7 +114,7 @@ Dotted-ref ambiguity rule: `a.b` is a subplan output if `a` is a subplan name, o
 | Not | `{ "not": C }` | `!(…)` |
 | Compare | `{ "cmp": "=\|!=\|<\|<=\|>\|>=", "left": Op, "right": Op }` | `(a op b)` |
 | In list | `{ "in": Op, "values": [Op, …] }` | `a IN (…)` |
-| Text | `{ "match": "contains\|starts_with\|ends_with\|regex", "left": Op, "value": "text", "ignore_case": bool }` | `CONTAINS/STRSTARTS/STRENDS/REGEX(STR(…))`, with `LCASE` on both sides when `ignore_case` |
+| Text | `{ "match": "contains\|starts_with\|ends_with\|regex", "left": Op, "value": "text", "ignore_case": bool }` | `CONTAINS/STRSTARTS/STRENDS(STR(…), "text")`, with `LCASE` on both sides when `ignore_case`; `REGEX(STR(…), "text")`, with flag `"i"` when `ignore_case` (lower-casing a pattern would change its meaning) |
 | Has value | `{ "is_set": Op }` | `BOUND(?x)` |
 
 `filters` → one `FILTER(…)` in the main group. `having` → `HAVING(…)` with every aggregate alias replaced by its aggregate expression (SPARQL 1.1 forbids aliases in HAVING).
@@ -183,7 +183,7 @@ Each block → `FILTER NOT EXISTS { … }`. Block-local nodes are visible only i
 
 1. **Pure:** output depends only on (resolved IR, config). No I/O.
 2. **Deterministic:** same input → byte-identical output. Emission order inside every group pattern:
-   1. `VALUES` for pinned nodes (node order)
+   1. `VALUES` for pinned nodes (node order), then `VALUES` for `to_value` lists (edge order)
    2. class triples (node order)
    3. edges (IR order)
    4. required fields (IR order)
@@ -232,6 +232,7 @@ These rules make the checks above exact. Each one rejects input the compiler cou
 - `pin` entries are absolute IRIs (`scheme:…` with no spaces or `<>"{}|\^` and backtick).
 - A reference has at most one dot (`a` or `a.b`); a field `ref` has exactly one.
 - `pin_mentions` is accepted by the schema so that C3 reports it.
+- The operand of `is_set` is a `ref` (`BOUND` needs a variable).
 - `query_type: "select"` requires `select`. A subplan `plan` has no `subplans`, `ir_version`, `intent` or `query_type`.
 
 **References (C5, `UNKNOWN_REF`).** Scopes: the main plan; each subplan plan (isolated: it sees only its own names); each exclude block (its own nodes and fields plus the enclosing plan's names). `a.b` is a subplan output when `a` is a subplan name of the enclosing plan, and `b` must then appear in that subplan's `plan.select`; otherwise `a` must be a node in scope. A field `ref` must name a node in scope. A computed value may reference only computed values listed **before** it.

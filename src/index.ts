@@ -1,5 +1,7 @@
+import { build } from "./compiler/build.js";
 import { check } from "./compiler/check.js";
-import { CompileError } from "./compiler/errors.js";
+import { normalize } from "./compiler/normalize.js";
+import { print } from "./compiler/print.js";
 import type { CompilerConfig } from "./types.js";
 
 export { CompileError } from "./compiler/errors.js";
@@ -7,10 +9,11 @@ export type { CompileErrorCode } from "./compiler/errors.js";
 export type * from "./types.js";
 
 /**
- * Compile a resolved Plan IR into SPARQL.
- * Stage 1 (check) is in place; normalize → build → print arrive in phases 3–5.
+ * Compile a resolved Plan IR into SPARQL (pure and deterministic).
+ * check → normalize → build AST → print → re-parse.
+ * Throws CompileError { code, path, message } on any input it cannot translate exactly.
  */
 export function compile(plan: unknown, config: CompilerConfig): string {
-  check(plan, config);
-  throw new CompileError("INTERNAL", "", "compile() is not implemented yet");
+  const checked = check(plan, config);
+  return print(build(normalize(checked.plan, checked.config)));
 }
