@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/schema/plan-ir-1.0.json",
+  "title": "Plan IR v1.0 (compiler input)",
+  "description": "Shape of the resolved Plan IR, per docs/SPEC.md §1–§11 and §13.1. Keys `x-message` give the error message for a failed branch.",
+  "if": { "type": "object", "required": ["unsupported"] },
+  "then": { "$ref": "#/$defs/unsupported" },
+  "else": { "$ref": "#/$defs/plan" },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "catalogName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ref": {
+      "x-message": "must be a name or a single-dot reference 'a.b' (multi-hop references are not allowed; use edges)",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(\\.[^.\\s]+)?$"
+    },
+    "fieldRef": {
+      "x-message": "must be exactly 'node.property' (one hop)",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}\\.[^.\\s]+$"
+    },
+    "iri": {
+      "x-message": "must be an absolute IRI without spaces or any of <>\"{}|\\^`",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]*$"
+    },
+
+    "unsupported": {
+      "type": "object",
+      "required": ["unsupported"],
+      "properties": { "unsupported": { "type": "string" } },
+      "additionalProperties": false
+    },
+
+    "planBody": {
+      "type": "object",
+      "required": ["nodes"],
+      "properties": {
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "computed": { "type": "array", "items": { "$ref": "#/$defs/computed" } },
+        "filters": { "$ref": "#/$defs/condition" },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/excludeBlock" } },
+        "group_by": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/ref" } },
+        "aggregates": { "type": "array", "items": { "$ref": "#/$defs/aggregate" } },
+        "having": { "$ref": "#/$defs/condition" },
+        "select": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/ref" } },
+        "distinct": { "type": "boolean" },
+        "order_by": { "type": "array", "items": { "$ref": "#/$defs/orderBy" } },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "plan": {
+      "type": "object",
+      "required": ["ir_version", "intent", "query_type", "nodes"],
+      "allOf": [{ "$ref": "#/$defs/planBody" }],
+      "properties": {
+        "ir_version": { "const": "1.0" },
+        "intent": { "type": "string" },
+        "query_type": { "enum": ["select", "ask"] },
+        "subplans": { "type": "array", "items": { "$ref": "#/$defs/subplan" } }
+      },
+      "if": { "properties": { "query_type": { "const": "select" } } },
+      "then": { "required": ["select"] },
+      "unevaluatedProperties": false
+    },
+
+    "subplanPlan": {
+      "type": "object",
+      "required": ["nodes", "select"],
+      "allOf": [{ "$ref": "#/$defs/planBody" }],
+      "unevaluatedProperties": false
+    },
+
+    "subplan": {
+      "type": "object",
+      "required": ["name", "plan", "join"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "plan": { "$ref": "#/$defs/subplanPlan" },
+        "join": { "$ref": "#/$defs/join" }
+      },
+      "additionalProperties": false
+    },
+
+    "join": {
+      "type": "object",
+      "required": ["on"],
+      "properties": {
+        "on": { "type": "array", "items": { "$ref": "#/$defs/joinOn" } },
+        "mode": { "enum": ["inner", "optional"] }
+      },
+      "additionalProperties": false,
+      "if": { "properties": { "on": { "minItems": 1 } } },
+      "then": { "required": ["mode"] }
+    },
+
+    "joinOn": {
+      "type": "object",
+      "required": ["outer", "inner"],
+      "properties": {
+        "outer": { "$ref": "#/$defs/identifier" },
+        "inner": { "$ref": "#/$defs/identifier" }
+      },
+      "additionalProperties": false
+    },
+
+    "node": {
+      "type": "object",
+      "required": ["var", "class"],
+      "properties": {
+        "var": { "$ref": "#/$defs/identifier" },
+        "class": { "$ref": "#/$defs/catalogName" },
+        "pin_mentions": { "type": "array", "items": { "type": "string" } },
+        "pin": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/iri" } }
+      },
+      "additionalProperties": false
+    },
+
+    "edge": {
+      "type": "object",
+      "required": ["from", "property"],
+      "properties": {
+        "from": { "$ref": "#/$defs/identifier" },
+        "property": { "$ref": "#/$defs/catalogName" },
+        "to": { "$ref": "#/$defs/identifier" },
+        "to_value": {
+          "if": { "type": "string" },
+          "then": { "$ref": "#/$defs/catalogName" },
+          "else": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/catalogName" } }
+        },
+        "optional": { "type": "boolean" }
+      },
+      "additionalProperties": false,
+      "if": { "required": ["to"] },
+      "then": { "x-message": "an edge has exactly one of 'to' / 'to_value', not both", "not": { "required": ["to_value"] } },
+      "else": { "x-message": "an edge needs 'to' (a node) or 'to_value' (a fixed-list value)", "required": ["to_value"] }
+    },
+
+    "field": {
+      "type": "object",
+      "required": ["as", "ref"],
+      "properties": {
+        "as": { "$ref": "#/$defs/identifier" },
+        "ref": { "$ref": "#/$defs/fieldRef" },
+        "optional": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+
+    "refOperand": {
+      "type": "object",
+      "required": ["ref"],
+      "properties": { "ref": { "$ref": "#/$defs/ref" } },
+      "additionalProperties": false
+    },
+
+    "literal": {
+      "type": "object",
+      "required": ["value", "type"],
+      "properties": {
+        "value": { "type": ["string", "number", "boolean"] },
+        "type": { "enum": ["string", "integer", "decimal", "boolean", "date", "datetime", "enum"] }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "integer" } } },
+          "then": { "properties": { "value": { "x-message": "an integer literal needs a JSON integer value", "type": "integer" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "decimal" } } },
+          "then": { "properties": { "value": { "x-message": "a decimal literal needs a JSON number value", "type": "number" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "boolean" } } },
+          "then": { "properties": { "value": { "x-message": "a boolean literal needs a JSON boolean value", "type": "boolean" } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["string", "enum"] } } },
+          "then": { "properties": { "value": { "x-message": "a string or enum literal needs a JSON string value", "type": "string" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "date" } } },
+          "then": {
+            "properties": {
+              "value": {
+                "x-message": "a date literal needs a string 'YYYY-MM-DD'",
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "datetime" } } },
+          "then": {
+            "properties": {
+              "value": {
+                "x-message": "a datetime literal needs an ISO 8601 string 'YYYY-MM-DDThh:mm:ss[.fff][Z|±hh:mm]'",
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$"
+              }
+            }
+          }
+        }
+      ]
+    },
+
+    "operand": {
+      "if": { "type": "object", "required": ["ref"] },
+      "then": { "$ref": "#/$defs/refOperand" },
+      "else": {
+        "if": { "type": "object", "required": ["value"] },
+        "then": { "$ref": "#/$defs/literal" },
+        "else": { "x-message": "an operand is { \"ref\": … } or { \"value\": …, \"type\": … }", "not": {} }
+      }
+    },
+
+    "condition": {
+      "if": { "type": "object", "required": ["and"] },
+      "then": {
+        "type": "object",
+        "required": ["and"],
+        "properties": { "and": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } },
+        "additionalProperties": false
+      },
+      "else": {
+        "if": { "type": "object", "required": ["or"] },
+        "then": {
+          "type": "object",
+          "required": ["or"],
+          "properties": { "or": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } },
+          "additionalProperties": false
+        },
+        "else": {
+          "if": { "type": "object", "required": ["not"] },
+          "then": {
+            "type": "object",
+            "required": ["not"],
+            "properties": { "not": { "$ref": "#/$defs/condition" } },
+            "additionalProperties": false
+          },
+          "else": {
+            "if": { "type": "object", "required": ["cmp"] },
+            "then": {
+              "type": "object",
+              "required": ["cmp", "left", "right"],
+              "properties": {
+                "cmp": { "enum": ["=", "!=", "<", "<=", ">", ">="] },
+                "left": { "$ref": "#/$defs/operand" },
+                "right": { "$ref": "#/$defs/operand" }
+              },
+              "additionalProperties": false
+            },
+            "else": {
+              "if": { "type": "object", "required": ["in"] },
+              "then": {
+                "type": "object",
+                "required": ["in", "values"],
+                "properties": {
+                  "in": { "$ref": "#/$defs/operand" },
+                  "values": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/operand" } }
+                },
+                "additionalProperties": false
+              },
+              "else": {
+                "if": { "type": "object", "required": ["match"] },
+                "then": {
+                  "type": "object",
+                  "required": ["match", "left", "value"],
+                  "properties": {
+                    "match": { "enum": ["contains", "starts_with", "ends_with", "regex"] },
+                    "left": { "$ref": "#/$defs/operand" },
+                    "value": { "type": "string" },
+                    "ignore_case": { "type": "boolean" }
+                  },
+                  "additionalProperties": false
+                },
+                "else": {
+                  "if": { "type": "object", "required": ["is_set"] },
+                  "then": {
+                    "type": "object",
+                    "required": ["is_set"],
+                    "properties": { "is_set": { "$ref": "#/$defs/operand" } },
+                    "additionalProperties": false
+                  },
+                  "else": {
+                    "x-message": "unknown condition: expected one of and, or, not, cmp, in, match, is_set",
+                    "not": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "expr": {
+      "if": { "type": "object", "required": ["ref"] },
+      "then": { "$ref": "#/$defs/refOperand" },
+      "else": {
+        "if": { "type": "object", "required": ["value"] },
+        "then": { "$ref": "#/$defs/literal" },
+        "else": {
+          "if": { "type": "object", "required": ["op"] },
+          "then": { "$ref": "#/$defs/arithmeticExpr" },
+          "else": {
+            "if": { "type": "object", "required": ["fn"], "properties": { "fn": { "const": "if" } } },
+            "then": { "$ref": "#/$defs/ifExpr" },
+            "else": {
+              "if": { "type": "object", "required": ["fn"] },
+              "then": { "$ref": "#/$defs/functionExpr" },
+              "else": {
+                "x-message": "unknown expression: expected an operand, { op, left, right }, { fn, args } or { fn: \"if\", cond, then, else? }",
+                "not": {}
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "arithmeticExpr": {
+      "type": "object",
+      "required": ["op", "left", "right"],
+      "properties": {
+        "op": { "enum": ["+", "-", "*", "/"] },
+        "left": { "$ref": "#/$defs/expr" },
+        "right": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false
+    },
+
+    "ifExpr": {
+      "type": "object",
+      "required": ["fn", "cond", "then"],
+      "properties": {
+        "fn": { "const": "if" },
+        "cond": { "$ref": "#/$defs/condition" },
+        "then": { "$ref": "#/$defs/expr" },
+        "else": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false
+    },
+
+    "functionExpr": {
+      "type": "object",
+      "required": ["fn", "args"],
+      "properties": {
+        "fn": {
+          "enum": ["year", "month", "day", "days_between", "lower", "upper", "length", "round", "abs", "coalesce", "now"]
+        },
+        "args": { "type": "array", "items": { "$ref": "#/$defs/expr" } }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "fn": { "const": "days_between" } } },
+          "then": { "properties": { "args": { "x-message": "days_between takes exactly 2 arguments", "minItems": 2, "maxItems": 2 } } }
+        },
+        {
+          "if": { "properties": { "fn": { "const": "coalesce" } } },
+          "then": { "properties": { "args": { "x-message": "coalesce takes at least 1 argument", "minItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "fn": { "const": "now" } } },
+          "then": { "properties": { "args": { "x-message": "now takes no arguments", "maxItems": 0 } } }
+        },
+        {
+          "if": { "properties": { "fn": { "enum": ["year", "month", "day", "lower", "upper", "length", "round", "abs"] } } },
+          "then": { "properties": { "args": { "x-message": "this function takes exactly 1 argument", "minItems": 1, "maxItems": 1 } } }
+        }
+      ]
+    },
+
+    "computed": {
+      "type": "object",
+      "required": ["as", "expr"],
+      "properties": {
+        "as": { "$ref": "#/$defs/identifier" },
+        "expr": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false
+    },
+
+    "excludeBlock": {
+      "type": "object",
+      "x-message": "an exclude block needs at least one of nodes, edges, fields, filters",
+      "minProperties": 1,
+      "properties": {
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "filters": { "$ref": "#/$defs/condition" }
+      },
+      "additionalProperties": false
+    },
+
+    "aggregate": {
+      "type": "object",
+      "required": ["as", "fn"],
+      "properties": {
+        "as": { "$ref": "#/$defs/identifier" },
+        "fn": { "enum": ["count", "sum", "avg", "min", "max"] },
+        "of": { "$ref": "#/$defs/ref" },
+        "distinct": { "type": "boolean" }
+      },
+      "additionalProperties": false,
+      "if": { "required": ["fn"], "properties": { "fn": { "not": { "const": "count" } } } },
+      "then": { "x-message": "'of' may be omitted only for count", "required": ["of"] }
+    },
+
+    "orderBy": {
+      "type": "object",
+      "required": ["by", "dir"],
+      "properties": {
+        "by": { "$ref": "#/$defs/ref" },
+        "dir": { "enum": ["asc", "desc"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

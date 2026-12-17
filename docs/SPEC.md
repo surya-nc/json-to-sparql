@@ -216,6 +216,38 @@ Team 1 validates meaning (does the property belong to that class, is the join pa
 
 Every error is `CompileError { code, path, message }`, where `path` points into the JSON (e.g. `subplans[1].plan.edges[0].to`) so Team 1 can fix it.
 
+### 13.1 Precise rules behind the checks
+
+These rules make the checks above exact. Each one rejects input the compiler could not translate exactly; none adds meaning.
+
+**Order.** Checks run in the order C2, C1, config, C3, C10, C4, C6, C5, C9, C8, C7, each scanning the JSON in document order (the key order of §1, entering exclude blocks and subplans where they appear); the first failure is returned. `{"unsupported": …}` with any other key is `SCHEMA`.
+
+**Paths.** `a.b[2].c` notation, root = `""`. A missing or unknown key points at that key (e.g. `subplans[0].join.mode`). C3 points at the node (`nodes[1]`).
+
+**Schema (C1, `SCHEMA`).**
+- Literal `value` must match `type`: `integer` → JSON integer; `decimal` → JSON number; `boolean` → JSON boolean; `date` → string `YYYY-MM-DD`; `datetime` → ISO 8601 string `YYYY-MM-DDThh:mm:ss[.fff][Z|±hh:mm]`; `string`, `enum` → string.
+- Function arity: `days_between` 2, `coalesce` ≥ 1, `now` 0, every other `fn` exactly 1.
+- Non-empty: `nodes`, `and`, `or`, `in.values`, `to_value` (list form), `select`, `pin`, subplan `plan.nodes` and `plan.select`. `select` and `group_by` have no repeated names. An exclude block has at least one key.
+- `join.mode` is required when `join.on` is non-empty.
+- `pin` entries are absolute IRIs (`scheme:…` with no spaces or `<>"{}|\^` and backtick).
+- A reference has at most one dot (`a` or `a.b`); a field `ref` has exactly one.
+- `pin_mentions` is accepted by the schema so that C3 reports it.
+- `query_type: "select"` requires `select`. A subplan `plan` has no `subplans`, `ir_version`, `intent` or `query_type`.
+
+**References (C5, `UNKNOWN_REF`).** Scopes: the main plan; each subplan plan (isolated: it sees only its own names); each exclude block (its own nodes and fields plus the enclosing plan's names). `a.b` is a subplan output when `a` is a subplan name of the enclosing plan, and `b` must then appear in that subplan's `plan.select`; otherwise `a` must be a node in scope. A field `ref` must name a node in scope. A computed value may reference only computed values listed **before** it.
+
+**Uniqueness (C6, `DUPLICATE`).** Besides §1: exclude-local nodes and fields may not reuse a name of the enclosing plan (they may repeat across different exclude blocks). Names that would collide with compiler-generated variables are rejected: a dotted ref `n.p` uses variable `n_p`, which may not equal any identifier or any other dotted-ref variable of the same plan; no identifier may start with `<subplan name>__`.
+
+**Join (C9, `JOIN`).** `outer` is a row-level name of the main plan (node, field or row-level computed). `inner` is a row-level name of the subplan that appears in its `plan.select`. The same `outer` or the same `inner` may not appear twice in one `join.on`.
+
+**Aggregate scope (C8, `AGG_SCOPE`).** An *aggregate-valued* name is an aggregate alias or a post-aggregate computed. It may not be used in `filters`, in exclude blocks, in an aggregate's `of`, or in `group_by`.
+
+**Grouping (C7, `GROUPING`).** When a plan aggregates or groups, every non-aggregate name in `select`, `having` and `order_by` — including names used inside post-aggregate computed values referenced there, recursively — must appear in `group_by`.
+
+**Ask (C10, `ASK_SHAPE`).** Only `select`, `order_by` and `limit` are rejected.
+
+**Config.** `compiler-config.json` is checked against its shape (`prefixes`, `dialect`, `names.classes|properties|values`, all values strings, no unknown keys); a failure is `SCHEMA` with a path starting `config` (e.g. `config.names.classes`).
+
 Semantic rules owned by Team 1's validator (listed so both sides agree): edge direction/domain/range, type compatibility, connectivity, **grain** (no sum/avg of a coarser node's value across finer nodes) and **missing values** (no sum/avg/min/max over a value that depends on an optional field).
 
 ## 14. Golden tests

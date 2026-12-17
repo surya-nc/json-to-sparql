@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/schema/compiler-config.json",
+  "title": "Compiler config",
+  "description": "Static compiler configuration: prefixes, dialect and the catalog name map (docs/SPEC.md §13.1, Config).",
+  "type": "object",
+  "required": ["prefixes", "dialect", "names"],
+  "properties": {
+    "prefixes": { "$ref": "#/$defs/stringMap" },
+    "dialect": { "type": "string", "minLength": 1 },
+    "names": {
+      "type": "object",
+      "required": ["classes", "properties", "values"],
+      "properties": {
+        "classes": { "$ref": "#/$defs/iriMap" },
+        "properties": { "$ref": "#/$defs/iriMap" },
+        "values": { "$ref": "#/$defs/iriMap" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "iri": {
+      "x-message": "must be an absolute IRI without spaces or any of <>\"{}|\\^`",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]*$"
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/iri" }
+    },
+    "iriMap": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/iri" }
+    }
+  }
+}
