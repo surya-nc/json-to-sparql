@@ -38,6 +38,10 @@ try {
 
 `plan` is the Plan IR exactly as Team 1 sends it; it is fully checked before anything else happens. The result is a SPARQL 1.1 `SELECT` or `ASK` query.
 
+### `compileTrace(plan: unknown, config: CompilerConfig): CompileTrace`
+
+Runs the same stages as `compile`, but returns each stage's output (`check`, `normalize`, `build`, `print`, `selfCheck`) and, at the end, either `output` (the SPARQL) or `error` plus `failedStage`. It never throws and is just as pure: use it to show or debug what the compiler did. `npm run demo` is built on it.
+
 ### `CompileError`
 
 | Field | Meaning |
@@ -211,6 +215,29 @@ SELECT ?o ?order_date ?w WHERE {
 }
 ```
 
+## Demo: compile your own files
+
+```powershell
+npm run demo ./demo/example/input.json ./demo/example/config.json
+```
+
+This builds the package, compiles the plan and creates `demo/<timestamp>/` (for example `demo/2026-12-17T14-03-22/`):
+
+| File | Contents |
+|---|---|
+| `00-input.json`, `00-config.json` | the files you passed in |
+| `01-check.json` | the checked plan and config |
+| `02-normalize.json` | the compiler's query model (SelectIR) |
+| `03-build.json` | the SPARQL.js syntax tree |
+| `04-print.rq` | the printed SPARQL |
+| `05-self-check.json` | the result of parsing the SPARQL again |
+| `output.rq` | the final query (what `compile` returns) |
+| `error.json` | only on failure: `{ stage, code, path, message }` |
+| `state.json` | everything above in one file |
+| `report.html` | a page showing input → each stage → SPARQL; open it in a browser |
+
+If a stage fails, the run stops there: the files of the stages that passed are written, plus `error.json`, and the command exits with 1. A missing file or invalid JSON exits with 2 and writes nothing. To print only the SPARQL, without a folder: `npm run demo -- ./input.json ./config.json --stdout`. `demo/example/` is golden 01; run folders are not committed.
+
 ## Development
 
 | Command | What it does |
@@ -220,6 +247,7 @@ SELECT ?o ?order_date ?w WHERE {
 | `npm run snapshot` | Rewrite `tests/golden/*/actual.rq` after an intended output change |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run build` | Clean build to `dist/` |
+| `npm run demo <input> <config>` | Compile files and write each stage to `demo/<timestamp>/` |
 
 ### Tests
 
@@ -241,12 +269,15 @@ Run `npm run golden`, then `npm run snapshot` to record `actual.rq`. If the JSON
 ### Layout
 
 ```
-src/index.ts                 compile, CompileError
+src/index.ts                 compile, compileTrace, CompileError
 src/types.ts                 TypeScript types mirroring SPEC.md
 src/compiler/check.ts        stage 1: schema + checks C1–C11
 src/compiler/normalize.ts    stage 2: names → IRIs, variables, groups, subplan renaming
 src/compiler/build.ts        stage 3: SPARQL.js AST (emission order SPEC §12)
 src/compiler/print.ts        stages 4–5: generate + re-parse
+demo/run.ts                  npm run demo: writes each stage to demo/<timestamp>/
+demo/report.ts               report.html for a demo run
+demo/example/                example input.json + config.json (golden 01)
 src/compiler/functions/      function implementations per dialect
 schema/                      JSON Schemas for the plan and the config
 docs/                        SPEC.md, COMPILER-FLOW.md, PROMPTS.md

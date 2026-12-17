@@ -16,7 +16,7 @@
     }
   },
   "files": [
-    "dist",
+    "dist/src",
     "schema"
   ],
   "scripts": {
@@ -24,7 +24,8 @@
     "golden": "vitest run tests/golden.test.ts",
     "typecheck": "tsc --noEmit",
     "snapshot": "vitest run tests/golden.test.ts -u",
-    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json"
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "demo": "npm run build --silent && node dist/demo/run.js"
   },
   "dependencies": {
     "ajv": "^8.20.0",
