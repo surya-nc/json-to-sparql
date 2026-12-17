@@ -1,0 +1,144 @@
+{
+  "ir_version": "1.0",
+  "intent": "Units sold and order count per Electronics product, for delivered 2024 orders shipped from the Pune warehouse to Mumbai customers, highest units first.",
+  "query_type": "select",
+  "nodes": [
+    {
+      "var": "p",
+      "class": "Product"
+    },
+    {
+      "var": "cat",
+      "class": "Category",
+      "pin": [
+        "http://example.org/data/category/electronics"
+      ]
+    },
+    {
+      "var": "l",
+      "class": "OrderLine"
+    },
+    {
+      "var": "o",
+      "class": "Order"
+    },
+    {
+      "var": "w",
+      "class": "Warehouse",
+      "pin": [
+        "http://example.org/data/warehouse/W1"
+      ]
+    },
+    {
+      "var": "c",
+      "class": "Customer"
+    },
+    {
+      "var": "city",
+      "class": "City",
+      "pin": [
+        "http://example.org/data/city/mumbai"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "p",
+      "property": "category",
+      "to": "cat"
+    },
+    {
+      "from": "l",
+      "property": "product",
+      "to": "p"
+    },
+    {
+      "from": "o",
+      "property": "has_line",
+      "to": "l"
+    },
+    {
+      "from": "o",
+      "property": "shipped_from",
+      "to": "w"
+    },
+    {
+      "from": "o",
+      "property": "customer",
+      "to": "c"
+    },
+    {
+      "from": "c",
+      "property": "city",
+      "to": "city"
+    },
+    {
+      "from": "o",
+      "property": "status",
+      "to_value": "Delivered"
+    }
+  ],
+  "fields": [
+    {
+      "as": "product_name",
+      "ref": "p.name"
+    },
+    {
+      "as": "units_each",
+      "ref": "l.quantity"
+    }
+  ],
+  "filters": {
+    "and": [
+      {
+        "cmp": ">=",
+        "left": {
+          "ref": "o.order_date"
+        },
+        "right": {
+          "value": "2024-01-01",
+          "type": "date"
+        }
+      },
+      {
+        "cmp": "<",
+        "left": {
+          "ref": "o.order_date"
+        },
+        "right": {
+          "value": "2025-01-01",
+          "type": "date"
+        }
+      }
+    ]
+  },
+  "group_by": [
+    "p",
+    "product_name"
+  ],
+  "aggregates": [
+    {
+      "as": "units_sold",
+      "fn": "sum",
+      "of": "units_each"
+    },
+    {
+      "as": "orders",
+      "fn": "count",
+      "of": "o",
+      "distinct": true
+    }
+  ],
+  "select": [
+    "product_name",
+    "units_sold",
+    "orders"
+  ],
+  "order_by": [
+    {
+      "by": "units_sold",
+      "dir": "desc"
+    }
+  ],
+  "limit": 100
+}

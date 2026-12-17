@@ -1,0 +1,38 @@
+{
+  "prefixes": {
+    "ex": "http://example.org/onto#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  "dialect": "standard",
+  "names": {
+    "classes": {
+      "Customer": "http://example.org/onto#Customer",
+      "Order": "http://example.org/onto#Order",
+      "OrderLine": "http://example.org/onto#OrderLine",
+      "Product": "http://example.org/onto#Product",
+      "Category": "http://example.org/onto#Category",
+      "Warehouse": "http://example.org/onto#Warehouse",
+      "City": "http://example.org/onto#City",
+      "OrderStatus": "http://example.org/onto#OrderStatus"
+    },
+    "properties": {
+      "customer": "http://example.org/onto#customer",
+      "has_line": "http://example.org/onto#has_line",
+      "shipped_from": "http://example.org/onto#shipped_from",
+      "status": "http://example.org/onto#status",
+      "product": "http://example.org/onto#product",
+      "category": "http://example.org/onto#category",
+      "city": "http://example.org/onto#city",
+      "located_in": "http://example.org/onto#located_in",
+      "name": "http://example.org/onto#name",
+      "order_date": "http://example.org/onto#order_date",
+      "quantity": "http://example.org/onto#quantity"
+    },
+    "values": {
+      "Pending": "http://example.org/onto#Pending",
+      "Shipped": "http://example.org/onto#Shipped",
+      "Delivered": "http://example.org/onto#Delivered",
+      "Cancelled": "http://example.org/onto#Cancelled"
+    }
+  }
+}

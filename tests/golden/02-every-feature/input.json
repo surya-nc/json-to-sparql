@@ -1,0 +1,781 @@
+{
+  "ir_version": "1.0",
+  "intent": "Per customer in Mumbai or Pune: 2024 Delivered/Shipped orders, excluding orders with an approved return and refurbished products. Show revenue, orders, avg line value, change vs 2023, late orders, worst delay, express share, first order. Keep customers above the overall average customer revenue or with 3+ orders. Phone and account manager if known. Highest revenue first, top 10.",
+  "query_type": "select",
+  "nodes": [
+    {
+      "var": "c",
+      "class": "Customer"
+    },
+    {
+      "var": "city",
+      "class": "City",
+      "pin": [
+        "http://example.org/data/city/mumbai",
+        "http://example.org/data/city/pune"
+      ]
+    },
+    {
+      "var": "o",
+      "class": "Order"
+    },
+    {
+      "var": "l",
+      "class": "OrderLine"
+    },
+    {
+      "var": "p",
+      "class": "Product"
+    },
+    {
+      "var": "st",
+      "class": "OrderStatus"
+    },
+    {
+      "var": "pr",
+      "class": "Priority"
+    },
+    {
+      "var": "m",
+      "class": "Employee"
+    }
+  ],
+  "edges": [
+    {
+      "from": "o",
+      "property": "customer",
+      "to": "c"
+    },
+    {
+      "from": "c",
+      "property": "city",
+      "to": "city"
+    },
+    {
+      "from": "o",
+      "property": "has_line",
+      "to": "l"
+    },
+    {
+      "from": "l",
+      "property": "product",
+      "to": "p"
+    },
+    {
+      "from": "o",
+      "property": "status",
+      "to": "st"
+    },
+    {
+      "from": "o",
+      "property": "priority",
+      "to": "pr"
+    },
+    {
+      "from": "c",
+      "property": "account_manager",
+      "to": "m",
+      "optional": true
+    }
+  ],
+  "fields": [
+    {
+      "as": "customer_name",
+      "ref": "c.name"
+    },
+    {
+      "as": "phone",
+      "ref": "c.phone",
+      "optional": true
+    },
+    {
+      "as": "manager_name",
+      "ref": "m.name",
+      "optional": true
+    },
+    {
+      "as": "delivered_at",
+      "ref": "o.delivered_at",
+      "optional": true
+    },
+    {
+      "as": "qty",
+      "ref": "l.quantity"
+    },
+    {
+      "as": "price",
+      "ref": "l.unit_price"
+    },
+    {
+      "as": "product_name",
+      "ref": "p.name"
+    }
+  ],
+  "computed": [
+    {
+      "as": "line_revenue",
+      "expr": {
+        "op": "*",
+        "left": {
+          "ref": "qty"
+        },
+        "right": {
+          "ref": "price"
+        }
+      }
+    },
+    {
+      "as": "days_late",
+      "expr": {
+        "fn": "days_between",
+        "args": [
+          {
+            "ref": "o.due_date"
+          },
+          {
+            "ref": "delivered_at"
+          }
+        ]
+      }
+    },
+    {
+      "as": "late_order",
+      "expr": {
+        "fn": "if",
+        "cond": {
+          "and": [
+            {
+              "is_set": {
+                "ref": "delivered_at"
+              }
+            },
+            {
+              "cmp": ">",
+              "left": {
+                "ref": "days_late"
+              },
+              "right": {
+                "value": 0,
+                "type": "integer"
+              }
+            }
+          ]
+        },
+        "then": {
+          "ref": "o"
+        }
+      }
+    },
+    {
+      "as": "express_order",
+      "expr": {
+        "fn": "if",
+        "cond": {
+          "cmp": "=",
+          "left": {
+            "ref": "pr"
+          },
+          "right": {
+            "value": "Express",
+            "type": "enum"
+          }
+        },
+        "then": {
+          "ref": "o"
+        }
+      }
+    },
+    {
+      "as": "express_share",
+      "expr": {
+        "op": "/",
+        "left": {
+          "ref": "express_orders"
+        },
+        "right": {
+          "ref": "orders"
+        }
+      }
+    },
+    {
+      "as": "revenue_change",
+      "expr": {
+        "op": "-",
+        "left": {
+          "ref": "revenue"
+        },
+        "right": {
+          "fn": "coalesce",
+          "args": [
+            {
+              "ref": "prev.revenue_2023"
+            },
+            {
+              "value": 0,
+              "type": "integer"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "filters": {
+    "and": [
+      {
+        "cmp": ">=",
+        "left": {
+          "ref": "o.order_date"
+        },
+        "right": {
+          "value": "2024-01-01",
+          "type": "date"
+        }
+      },
+      {
+        "cmp": "<",
+        "left": {
+          "ref": "o.order_date"
+        },
+        "right": {
+          "value": "2025-01-01",
+          "type": "date"
+        }
+      },
+      {
+        "in": {
+          "ref": "st"
+        },
+        "values": [
+          {
+            "value": "Delivered",
+            "type": "enum"
+          },
+          {
+            "value": "Shipped",
+            "type": "enum"
+          }
+        ]
+      },
+      {
+        "not": {
+          "match": "contains",
+          "left": {
+            "ref": "product_name"
+          },
+          "value": "refurbished",
+          "ignore_case": true
+        }
+      }
+    ]
+  },
+  "exclude": [
+    {
+      "nodes": [
+        {
+          "var": "x",
+          "class": "ReturnRequest"
+        }
+      ],
+      "edges": [
+        {
+          "from": "x",
+          "property": "return_of",
+          "to": "o"
+        },
+        {
+          "from": "x",
+          "property": "return_status",
+          "to_value": "Approved"
+        }
+      ]
+    }
+  ],
+  "subplans": [
+    {
+      "name": "overall",
+      "plan": {
+        "nodes": [
+          {
+            "var": "o",
+            "class": "Order"
+          },
+          {
+            "var": "c",
+            "class": "Customer"
+          },
+          {
+            "var": "l",
+            "class": "OrderLine"
+          },
+          {
+            "var": "st",
+            "class": "OrderStatus"
+          }
+        ],
+        "edges": [
+          {
+            "from": "o",
+            "property": "customer",
+            "to": "c"
+          },
+          {
+            "from": "o",
+            "property": "has_line",
+            "to": "l"
+          },
+          {
+            "from": "o",
+            "property": "status",
+            "to": "st"
+          }
+        ],
+        "fields": [
+          {
+            "as": "qty",
+            "ref": "l.quantity"
+          },
+          {
+            "as": "price",
+            "ref": "l.unit_price"
+          }
+        ],
+        "computed": [
+          {
+            "as": "line_revenue",
+            "expr": {
+              "op": "*",
+              "left": {
+                "ref": "qty"
+              },
+              "right": {
+                "ref": "price"
+              }
+            }
+          },
+          {
+            "as": "avg_customer_revenue",
+            "expr": {
+              "op": "/",
+              "left": {
+                "ref": "total"
+              },
+              "right": {
+                "ref": "customers"
+              }
+            }
+          }
+        ],
+        "filters": {
+          "and": [
+            {
+              "cmp": ">=",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2024-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "cmp": "<",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2025-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "in": {
+                "ref": "st"
+              },
+              "values": [
+                {
+                  "value": "Delivered",
+                  "type": "enum"
+                },
+                {
+                  "value": "Shipped",
+                  "type": "enum"
+                }
+              ]
+            }
+          ]
+        },
+        "aggregates": [
+          {
+            "as": "total",
+            "fn": "sum",
+            "of": "line_revenue"
+          },
+          {
+            "as": "customers",
+            "fn": "count",
+            "of": "c",
+            "distinct": true
+          }
+        ],
+        "select": [
+          "avg_customer_revenue"
+        ]
+      },
+      "join": {
+        "on": []
+      }
+    },
+    {
+      "name": "prev",
+      "plan": {
+        "nodes": [
+          {
+            "var": "c",
+            "class": "Customer"
+          },
+          {
+            "var": "o",
+            "class": "Order"
+          },
+          {
+            "var": "l",
+            "class": "OrderLine"
+          },
+          {
+            "var": "st",
+            "class": "OrderStatus"
+          }
+        ],
+        "edges": [
+          {
+            "from": "o",
+            "property": "customer",
+            "to": "c"
+          },
+          {
+            "from": "o",
+            "property": "has_line",
+            "to": "l"
+          },
+          {
+            "from": "o",
+            "property": "status",
+            "to": "st"
+          }
+        ],
+        "fields": [
+          {
+            "as": "qty",
+            "ref": "l.quantity"
+          },
+          {
+            "as": "price",
+            "ref": "l.unit_price"
+          }
+        ],
+        "computed": [
+          {
+            "as": "line_revenue",
+            "expr": {
+              "op": "*",
+              "left": {
+                "ref": "qty"
+              },
+              "right": {
+                "ref": "price"
+              }
+            }
+          }
+        ],
+        "filters": {
+          "and": [
+            {
+              "cmp": ">=",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2023-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "cmp": "<",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2024-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "in": {
+                "ref": "st"
+              },
+              "values": [
+                {
+                  "value": "Delivered",
+                  "type": "enum"
+                },
+                {
+                  "value": "Shipped",
+                  "type": "enum"
+                }
+              ]
+            }
+          ]
+        },
+        "group_by": [
+          "c"
+        ],
+        "aggregates": [
+          {
+            "as": "revenue_2023",
+            "fn": "sum",
+            "of": "line_revenue"
+          }
+        ],
+        "select": [
+          "c",
+          "revenue_2023"
+        ]
+      },
+      "join": {
+        "on": [
+          {
+            "outer": "c",
+            "inner": "c"
+          }
+        ],
+        "mode": "optional"
+      }
+    },
+    {
+      "name": "delays",
+      "plan": {
+        "nodes": [
+          {
+            "var": "c",
+            "class": "Customer"
+          },
+          {
+            "var": "o",
+            "class": "Order"
+          },
+          {
+            "var": "st",
+            "class": "OrderStatus"
+          }
+        ],
+        "edges": [
+          {
+            "from": "o",
+            "property": "customer",
+            "to": "c"
+          },
+          {
+            "from": "o",
+            "property": "status",
+            "to": "st"
+          }
+        ],
+        "fields": [
+          {
+            "as": "delivered_at",
+            "ref": "o.delivered_at"
+          }
+        ],
+        "computed": [
+          {
+            "as": "days_late",
+            "expr": {
+              "fn": "days_between",
+              "args": [
+                {
+                  "ref": "o.due_date"
+                },
+                {
+                  "ref": "delivered_at"
+                }
+              ]
+            }
+          }
+        ],
+        "filters": {
+          "and": [
+            {
+              "cmp": ">=",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2024-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "cmp": "<",
+              "left": {
+                "ref": "o.order_date"
+              },
+              "right": {
+                "value": "2025-01-01",
+                "type": "date"
+              }
+            },
+            {
+              "in": {
+                "ref": "st"
+              },
+              "values": [
+                {
+                  "value": "Delivered",
+                  "type": "enum"
+                },
+                {
+                  "value": "Shipped",
+                  "type": "enum"
+                }
+              ]
+            }
+          ]
+        },
+        "exclude": [
+          {
+            "nodes": [
+              {
+                "var": "x",
+                "class": "ReturnRequest"
+              }
+            ],
+            "edges": [
+              {
+                "from": "x",
+                "property": "return_of",
+                "to": "o"
+              },
+              {
+                "from": "x",
+                "property": "return_status",
+                "to_value": "Approved"
+              }
+            ]
+          }
+        ],
+        "group_by": [
+          "c"
+        ],
+        "aggregates": [
+          {
+            "as": "worst_delay",
+            "fn": "max",
+            "of": "days_late"
+          }
+        ],
+        "select": [
+          "c",
+          "worst_delay"
+        ]
+      },
+      "join": {
+        "on": [
+          {
+            "outer": "c",
+            "inner": "c"
+          }
+        ],
+        "mode": "optional"
+      }
+    }
+  ],
+  "group_by": [
+    "c",
+    "customer_name",
+    "phone",
+    "manager_name",
+    "overall.avg_customer_revenue",
+    "prev.revenue_2023",
+    "delays.worst_delay"
+  ],
+  "aggregates": [
+    {
+      "as": "orders",
+      "fn": "count",
+      "of": "o",
+      "distinct": true
+    },
+    {
+      "as": "revenue",
+      "fn": "sum",
+      "of": "line_revenue"
+    },
+    {
+      "as": "avg_line_value",
+      "fn": "avg",
+      "of": "line_revenue"
+    },
+    {
+      "as": "late_orders",
+      "fn": "count",
+      "of": "late_order",
+      "distinct": true
+    },
+    {
+      "as": "express_orders",
+      "fn": "count",
+      "of": "express_order",
+      "distinct": true
+    },
+    {
+      "as": "first_order",
+      "fn": "min",
+      "of": "o.order_date"
+    }
+  ],
+  "having": {
+    "or": [
+      {
+        "cmp": ">",
+        "left": {
+          "ref": "revenue"
+        },
+        "right": {
+          "ref": "overall.avg_customer_revenue"
+        }
+      },
+      {
+        "cmp": ">=",
+        "left": {
+          "ref": "orders"
+        },
+        "right": {
+          "value": 3,
+          "type": "integer"
+        }
+      }
+    ]
+  },
+  "select": [
+    "customer_name",
+    "phone",
+    "manager_name",
+    "orders",
+    "revenue",
+    "avg_line_value",
+    "revenue_change",
+    "late_orders",
+    "delays.worst_delay",
+    "express_share",
+    "first_order",
+    "overall.avg_customer_revenue"
+  ],
+  "order_by": [
+    {
+      "by": "revenue",
+      "dir": "desc"
+    }
+  ],
+  "limit": 10,
+  "offset": 0
+}

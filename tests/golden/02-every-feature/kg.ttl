@@ -1,0 +1,87 @@
+@prefix ex:   <http://example.org/onto#> .
+@prefix city: <http://example.org/data/city/> .
+@prefix prod: <http://example.org/data/product/> .
+@prefix emp:  <http://example.org/data/employee/> .
+@prefix cust: <http://example.org/data/customer/> .
+@prefix ord:  <http://example.org/data/order/> .
+@prefix line: <http://example.org/data/line/> .
+@prefix ret:  <http://example.org/data/return/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ---------------- SCHEMA ----------------
+ex:Customer a owl:Class ; rdfs:label "Customer" ; rdfs:comment "A person or company that places orders." .
+ex:Employee a owl:Class ; rdfs:label "Employee" ; rdfs:comment "A staff member. Some customers have one as account manager." .
+ex:Order a owl:Class ; rdfs:label "Order" ; rdfs:comment "A purchase by a customer. Has order lines, a status, a priority, a due date and (once delivered) a delivery date." .
+ex:OrderLine a owl:Class ; rdfs:label "Order line" ; rdfs:comment "One product inside an order, with quantity and unit price (INR). Line revenue = quantity x unit price." .
+ex:Product a owl:Class ; rdfs:label "Product" .
+ex:City a owl:Class ; rdfs:label "City" .
+ex:ReturnRequest a owl:Class ; rdfs:label "Return request" ; rdfs:comment "A customer's request to return an order." .
+ex:OrderStatus a owl:Class . ex:Priority a owl:Class . ex:ReturnStatus a owl:Class .
+
+ex:customer a owl:ObjectProperty ; rdfs:domain ex:Order ; rdfs:range ex:Customer .
+ex:has_line a owl:ObjectProperty ; rdfs:domain ex:Order ; rdfs:range ex:OrderLine .
+ex:status a owl:ObjectProperty ; rdfs:domain ex:Order ; rdfs:range ex:OrderStatus .
+ex:priority a owl:ObjectProperty ; rdfs:domain ex:Order ; rdfs:range ex:Priority .
+ex:product a owl:ObjectProperty ; rdfs:domain ex:OrderLine ; rdfs:range ex:Product .
+ex:city a owl:ObjectProperty ; rdfs:domain ex:Customer ; rdfs:range ex:City .
+ex:account_manager a owl:ObjectProperty ; rdfs:domain ex:Customer ; rdfs:range ex:Employee .
+ex:return_of a owl:ObjectProperty ; rdfs:domain ex:ReturnRequest ; rdfs:range ex:Order .
+ex:return_status a owl:ObjectProperty ; rdfs:domain ex:ReturnRequest ; rdfs:range ex:ReturnStatus .
+
+ex:name a owl:DatatypeProperty ; rdfs:range xsd:string .
+ex:phone a owl:DatatypeProperty ; rdfs:domain ex:Customer ; rdfs:range xsd:string .
+ex:order_date a owl:DatatypeProperty ; rdfs:domain ex:Order ; rdfs:range xsd:date .
+ex:due_date a owl:DatatypeProperty ; rdfs:domain ex:Order ; rdfs:range xsd:date .
+ex:delivered_at a owl:DatatypeProperty ; rdfs:domain ex:Order ; rdfs:range xsd:date .
+ex:quantity a owl:DatatypeProperty ; rdfs:domain ex:OrderLine ; rdfs:range xsd:integer .
+ex:unit_price a owl:DatatypeProperty ; rdfs:domain ex:OrderLine ; rdfs:range xsd:decimal .
+
+ex:Pending a ex:OrderStatus . ex:Shipped a ex:OrderStatus . ex:Delivered a ex:OrderStatus . ex:Cancelled a ex:OrderStatus .
+ex:Standard a ex:Priority . ex:Express a ex:Priority .
+ex:Approved a ex:ReturnStatus . ex:Rejected a ex:ReturnStatus .
+
+# ---------------- DATA ----------------
+city:mumbai a ex:City ; rdfs:label "Mumbai" .  city:pune a ex:City ; rdfs:label "Pune" .  city:delhi a ex:City ; rdfs:label "Delhi" .
+emp:E1 a ex:Employee ; ex:name "Priya" .  emp:E2 a ex:Employee ; ex:name "Karan" .
+cust:C1 a ex:Customer ; ex:name "Ravi"   ; ex:city city:mumbai ; ex:phone "+91 98200 11111" ; ex:account_manager emp:E1 .
+cust:C2 a ex:Customer ; ex:name "Meera"  ; ex:city city:mumbai .
+cust:C3 a ex:Customer ; ex:name "Arjun"  ; ex:city city:delhi .
+cust:C4 a ex:Customer ; ex:name "Sneha"  ; ex:city city:pune ; ex:phone "+91 98220 44444" ; ex:account_manager emp:E2 .
+cust:C5 a ex:Customer ; ex:name "Kabir"  ; ex:city city:pune ; ex:account_manager emp:E1 .
+prod:P1 a ex:Product ; ex:name "Laptop Pro" .
+prod:P2 a ex:Product ; ex:name "Wireless Mouse" .
+prod:P3 a ex:Product ; ex:name "Laptop Pro (Refurbished)" .
+prod:P4 a ex:Product ; ex:name "LED Monitor" .
+
+ord:O1 a ex:Order ; ex:customer cust:C1 ; ex:order_date "2024-02-01"^^xsd:date ; ex:due_date "2024-02-05"^^xsd:date ; ex:delivered_at "2024-02-04"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O1a, line:O1b .
+line:O1a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 ; ex:unit_price 50000.0 .
+line:O1b a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 2 ; ex:unit_price 800.0 .
+ord:O2 a ex:Order ; ex:customer cust:C1 ; ex:order_date "2024-06-10"^^xsd:date ; ex:due_date "2024-06-14"^^xsd:date ; ex:delivered_at "2024-06-20"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Express ; ex:has_line line:O2a .
+line:O2a a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 2 ; ex:unit_price 12000.0 .
+ord:O3 a ex:Order ; ex:customer cust:C1 ; ex:order_date "2024-09-05"^^xsd:date ; ex:due_date "2024-09-09"^^xsd:date ; ex:delivered_at "2024-09-08"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Express ; ex:has_line line:O3a .
+line:O3a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 ; ex:unit_price 50000.0 .
+ret:R1 a ex:ReturnRequest ; ex:return_of ord:O3 ; ex:return_status ex:Approved .
+ord:O4 a ex:Order ; ex:customer cust:C2 ; ex:order_date "2024-03-03"^^xsd:date ; ex:due_date "2024-03-07"^^xsd:date ; ex:delivered_at "2024-03-09"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O4a, line:O4b .
+line:O4a a ex:OrderLine ; ex:product prod:P3 ; ex:quantity 1 ; ex:unit_price 30000.0 .
+line:O4b a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 5 ; ex:unit_price 800.0 .
+ord:O5 a ex:Order ; ex:customer cust:C2 ; ex:order_date "2024-11-20"^^xsd:date ; ex:due_date "2024-11-25"^^xsd:date ; ex:status ex:Shipped ; ex:priority ex:Express ; ex:has_line line:O5a .
+line:O5a a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 1 ; ex:unit_price 12000.0 .
+ord:O6 a ex:Order ; ex:customer cust:C2 ; ex:order_date "2024-04-04"^^xsd:date ; ex:due_date "2024-04-08"^^xsd:date ; ex:delivered_at "2024-04-08"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O6a .
+line:O6a a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 1 ; ex:unit_price 800.0 .
+ord:O7 a ex:Order ; ex:customer cust:C3 ; ex:order_date "2024-05-05"^^xsd:date ; ex:due_date "2024-05-09"^^xsd:date ; ex:delivered_at "2024-05-09"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O7a .
+line:O7a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 2 ; ex:unit_price 50000.0 .
+ord:O8 a ex:Order ; ex:customer cust:C4 ; ex:order_date "2024-07-07"^^xsd:date ; ex:due_date "2024-07-11"^^xsd:date ; ex:delivered_at "2024-07-15"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O8a .
+line:O8a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 ; ex:unit_price 50000.0 .
+ord:O9 a ex:Order ; ex:customer cust:C4 ; ex:order_date "2024-08-08"^^xsd:date ; ex:due_date "2024-08-12"^^xsd:date ; ex:status ex:Cancelled ; ex:priority ex:Standard ; ex:has_line line:O9a .
+line:O9a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 3 ; ex:unit_price 50000.0 .
+ord:O10 a ex:Order ; ex:customer cust:C5 ; ex:order_date "2024-10-10"^^xsd:date ; ex:due_date "2024-10-14"^^xsd:date ; ex:delivered_at "2024-10-13"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O10a .
+line:O10a a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 3 ; ex:unit_price 800.0 .
+ord:O11 a ex:Order ; ex:customer cust:C5 ; ex:order_date "2024-12-01"^^xsd:date ; ex:due_date "2024-12-05"^^xsd:date ; ex:delivered_at "2024-12-05"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Express ; ex:has_line line:O11a .
+line:O11a a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 1 ; ex:unit_price 12000.0 .
+ret:R2 a ex:ReturnRequest ; ex:return_of ord:O11 ; ex:return_status ex:Rejected .
+ord:O12 a ex:Order ; ex:customer cust:C1 ; ex:order_date "2023-05-01"^^xsd:date ; ex:due_date "2023-05-05"^^xsd:date ; ex:delivered_at "2023-05-05"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O12a .
+line:O12a a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 ; ex:unit_price 45000.0 .
+ord:O13 a ex:Order ; ex:customer cust:C4 ; ex:order_date "2023-03-03"^^xsd:date ; ex:due_date "2023-03-07"^^xsd:date ; ex:delivered_at "2023-03-07"^^xsd:date ; ex:status ex:Delivered ; ex:priority ex:Standard ; ex:has_line line:O13a .
+line:O13a a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 5 ; ex:unit_price 12000.0 .

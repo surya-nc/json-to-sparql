@@ -1,0 +1,71 @@
+@prefix ex:   <http://example.org/onto#> .
+@prefix city: <http://example.org/data/city/> .
+@prefix cat:  <http://example.org/data/category/> .
+@prefix prod: <http://example.org/data/product/> .
+@prefix wh:   <http://example.org/data/warehouse/> .
+@prefix cust: <http://example.org/data/customer/> .
+@prefix ord:  <http://example.org/data/order/> .
+@prefix line: <http://example.org/data/line/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+ex:Customer a owl:Class ; rdfs:label "Customer" ; rdfs:comment "A person or company that places orders." .
+ex:Order a owl:Class ; rdfs:label "Order" ; rdfs:comment "A purchase by a customer, shipped from one warehouse. Has one or more order lines." .
+ex:OrderLine a owl:Class ; rdfs:label "Order line" ; rdfs:comment "One product inside an order, with the quantity bought." .
+ex:Product a owl:Class ; rdfs:label "Product" .
+ex:Category a owl:Class ; rdfs:label "Product category" .
+ex:Warehouse a owl:Class ; rdfs:label "Warehouse" ; rdfs:comment "A location orders are shipped from." .
+ex:City a owl:Class ; rdfs:label "City" .
+ex:OrderStatus a owl:Class ; rdfs:label "Order status" .
+
+ex:customer a owl:ObjectProperty ; rdfs:label "customer" ; rdfs:domain ex:Order ; rdfs:range ex:Customer .
+ex:has_line a owl:ObjectProperty ; rdfs:label "has line" ; rdfs:domain ex:Order ; rdfs:range ex:OrderLine .
+ex:shipped_from a owl:ObjectProperty ; rdfs:label "shipped from" ; rdfs:domain ex:Order ; rdfs:range ex:Warehouse .
+ex:status a owl:ObjectProperty ; rdfs:label "status" ; rdfs:domain ex:Order ; rdfs:range ex:OrderStatus .
+ex:product a owl:ObjectProperty ; rdfs:label "product" ; rdfs:domain ex:OrderLine ; rdfs:range ex:Product .
+ex:category a owl:ObjectProperty ; rdfs:label "category" ; rdfs:domain ex:Product ; rdfs:range ex:Category .
+ex:city a owl:ObjectProperty ; rdfs:label "city" ; rdfs:domain ex:Customer ; rdfs:range ex:City .
+ex:located_in a owl:ObjectProperty ; rdfs:label "located in" ; rdfs:domain ex:Warehouse ; rdfs:range ex:City .
+
+ex:name a owl:DatatypeProperty ; rdfs:label "name" ; rdfs:range xsd:string .
+ex:order_date a owl:DatatypeProperty ; rdfs:label "order date" ; rdfs:domain ex:Order ; rdfs:range xsd:date .
+ex:quantity a owl:DatatypeProperty ; rdfs:label "quantity" ; rdfs:domain ex:OrderLine ; rdfs:range xsd:integer .
+
+ex:Pending a ex:OrderStatus ; rdfs:label "Pending" .
+ex:Shipped a ex:OrderStatus ; rdfs:label "Shipped" .
+ex:Delivered a ex:OrderStatus ; rdfs:label "Delivered" .
+ex:Cancelled a ex:OrderStatus ; rdfs:label "Cancelled" .
+
+city:mumbai a ex:City ; rdfs:label "Mumbai", "Bombay" .
+city:pune a ex:City ; rdfs:label "Pune" .
+city:delhi a ex:City ; rdfs:label "Delhi" .
+cat:electronics a ex:Category ; rdfs:label "Electronics" .
+cat:furniture a ex:Category ; rdfs:label "Furniture" .
+prod:P1 a ex:Product ; ex:name "Laptop Pro" ; ex:category cat:electronics .
+prod:P2 a ex:Product ; ex:name "Wireless Mouse" ; ex:category cat:electronics .
+prod:P3 a ex:Product ; ex:name "Office Chair" ; ex:category cat:furniture .
+prod:P4 a ex:Product ; ex:name "LED Monitor" ; ex:category cat:electronics .
+wh:W1 a ex:Warehouse ; rdfs:label "Pune Warehouse" ; ex:located_in city:pune .
+wh:W2 a ex:Warehouse ; rdfs:label "Delhi Warehouse" ; ex:located_in city:delhi .
+cust:C1 a ex:Customer ; ex:name "Ravi" ; ex:city city:mumbai .
+cust:C2 a ex:Customer ; ex:name "Meera" ; ex:city city:mumbai .
+cust:C3 a ex:Customer ; ex:name "Arjun" ; ex:city city:delhi .
+
+ord:O1 a ex:Order ; ex:customer cust:C1 ; ex:shipped_from wh:W1 ; ex:order_date "2024-03-05"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O1-1, line:O1-2 .
+line:O1-1 a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 2 .
+line:O1-2 a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 5 .
+ord:O2 a ex:Order ; ex:customer cust:C2 ; ex:shipped_from wh:W1 ; ex:order_date "2024-07-12"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O2-1, line:O2-2 .
+line:O2-1 a ex:OrderLine ; ex:product prod:P2 ; ex:quantity 3 .
+line:O2-2 a ex:OrderLine ; ex:product prod:P3 ; ex:quantity 1 .
+ord:O3 a ex:Order ; ex:customer cust:C1 ; ex:shipped_from wh:W1 ; ex:order_date "2024-09-01"^^xsd:date ; ex:status ex:Cancelled ; ex:has_line line:O3-1 .
+line:O3-1 a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 10 .
+ord:O4 a ex:Order ; ex:customer cust:C2 ; ex:shipped_from wh:W2 ; ex:order_date "2024-05-20"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O4-1 .
+line:O4-1 a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 4 .
+ord:O5 a ex:Order ; ex:customer cust:C3 ; ex:shipped_from wh:W1 ; ex:order_date "2024-06-15"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O5-1 .
+line:O5-1 a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 .
+ord:O6 a ex:Order ; ex:customer cust:C1 ; ex:shipped_from wh:W1 ; ex:order_date "2023-12-28"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O6-1 .
+line:O6-1 a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 2 .
+ord:O7 a ex:Order ; ex:customer cust:C2 ; ex:shipped_from wh:W1 ; ex:order_date "2024-11-30"^^xsd:date ; ex:status ex:Delivered ; ex:has_line line:O7-1, line:O7-2 .
+line:O7-1 a ex:OrderLine ; ex:product prod:P4 ; ex:quantity 1 .
+line:O7-2 a ex:OrderLine ; ex:product prod:P1 ; ex:quantity 1 .

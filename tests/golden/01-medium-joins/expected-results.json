@@ -1,0 +1,17 @@
+[
+  {
+    "product_name": "Wireless Mouse",
+    "units_sold": "8",
+    "orders": "2"
+  },
+  {
+    "product_name": "Laptop Pro",
+    "units_sold": "3",
+    "orders": "2"
+  },
+  {
+    "product_name": "LED Monitor",
+    "units_sold": "1",
+    "orders": "1"
+  }
+]

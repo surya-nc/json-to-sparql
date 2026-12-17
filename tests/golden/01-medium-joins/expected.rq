@@ -1,0 +1,23 @@
+PREFIX ex: <http://example.org/onto#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?product_name (SUM(?units_each) AS ?units_sold) (COUNT(DISTINCT ?o) AS ?orders)
+WHERE {
+  VALUES ?cat { <http://example.org/data/category/electronics> }
+  VALUES ?w   { <http://example.org/data/warehouse/W1> }
+  VALUES ?ci  { <http://example.org/data/city/mumbai> }
+  ?p a ex:Product . ?l a ex:OrderLine . ?o a ex:Order . ?c a ex:Customer .
+  ?p ex:category ?cat .
+  ?l ex:product ?p .
+  ?o ex:has_line ?l .
+  ?o ex:shipped_from ?w .
+  ?o ex:customer ?c .
+  ?c ex:city ?ci .
+  ?o ex:status ex:Delivered .
+  ?p ex:name ?product_name .
+  ?l ex:quantity ?units_each .
+  ?o ex:order_date ?o_order_date .
+  FILTER (?o_order_date >= "2024-01-01"^^xsd:date && ?o_order_date < "2025-01-01"^^xsd:date)
+}
+GROUP BY ?p ?product_name
+ORDER BY DESC(?units_sold)
+LIMIT 100

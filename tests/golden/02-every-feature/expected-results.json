@@ -1,0 +1,28 @@
+[
+  {
+    "customer_name": "Ravi",
+    "phone": "+91 98200 11111",
+    "manager_name": "Priya",
+    "orders": "2",
+    "revenue": "75600",
+    "avg_line_value": "25200",
+    "revenue_change": "30600",
+    "late_orders": "1",
+    "delays__worst_delay": "6",
+    "express_share": "0.5",
+    "first_order": "2024-02-01",
+    "overall__avg_customer_revenue": "67360"
+  },
+  {
+    "customer_name": "Meera",
+    "orders": "3",
+    "revenue": "16800",
+    "avg_line_value": "5600",
+    "revenue_change": "16800",
+    "late_orders": "1",
+    "delays__worst_delay": "2",
+    "express_share": "0.333333333333333333",
+    "first_order": "2024-03-03",
+    "overall__avg_customer_revenue": "67360"
+  }
+]
