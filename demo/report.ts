@@ -8,6 +8,7 @@ export interface ReportState {
   createdAt: string;
   inputPath: string;
   configPath: string;
+  question: string | null;
   ok: boolean;
   failedStage?: StageName;
   error?: { code: string; path: string; message: string };
@@ -97,6 +98,8 @@ export function renderReport(state: ReportState): string {
   .error { border:1px solid var(--fail); background:var(--failbg); border-radius:10px; padding:4px 16px 12px; }
   .error h2 { color:var(--fail); margin-top:12px; }
   .error .code { font-weight:600; }
+  .question { margin:20px 0 0; padding:12px 16px; border-left:3px solid var(--muted); background:color-mix(in srgb, var(--line) 35%, transparent); border-radius:0 8px 8px 0; font-size:16px; }
+  .question span { display:block; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:2px; }
   details { margin-top:8px; }
   summary { cursor:pointer; font-size:14px; font-weight:500; }
   .note { color:var(--muted); font-weight:400; font-size:12px; }
@@ -111,6 +114,8 @@ export function renderReport(state: ReportState): string {
   <p class="meta">${esc(state.createdAt)}</p>
   <p class="meta">input <code>${esc(state.inputPath)}</code></p>
   <p class="meta">config <code>${esc(state.configPath)}</code></p>
+
+  ${state.question !== null ? `<blockquote class="question"><span>Question</span>${esc(state.question)}</blockquote>` : ""}
 
   <ol class="pipeline">${pipeline}</ol>
   ${error}

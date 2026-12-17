@@ -1,0 +1,1 @@
+Which Electronics products sold the most units in 2024, counting only delivered orders shipped from our Pune warehouse to customers in Mumbai? Show the units sold and the number of orders for each product, highest units first.

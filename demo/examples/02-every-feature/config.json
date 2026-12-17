@@ -1,0 +1,49 @@
+{
+  "prefixes": {
+    "ex": "http://example.org/onto#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  "dialect": "standard",
+  "names": {
+    "classes": {
+      "Customer": "http://example.org/onto#Customer",
+      "Employee": "http://example.org/onto#Employee",
+      "Order": "http://example.org/onto#Order",
+      "OrderLine": "http://example.org/onto#OrderLine",
+      "Product": "http://example.org/onto#Product",
+      "City": "http://example.org/onto#City",
+      "ReturnRequest": "http://example.org/onto#ReturnRequest",
+      "OrderStatus": "http://example.org/onto#OrderStatus",
+      "Priority": "http://example.org/onto#Priority",
+      "ReturnStatus": "http://example.org/onto#ReturnStatus"
+    },
+    "properties": {
+      "customer": "http://example.org/onto#customer",
+      "has_line": "http://example.org/onto#has_line",
+      "status": "http://example.org/onto#status",
+      "priority": "http://example.org/onto#priority",
+      "product": "http://example.org/onto#product",
+      "city": "http://example.org/onto#city",
+      "account_manager": "http://example.org/onto#account_manager",
+      "return_of": "http://example.org/onto#return_of",
+      "return_status": "http://example.org/onto#return_status",
+      "name": "http://example.org/onto#name",
+      "phone": "http://example.org/onto#phone",
+      "order_date": "http://example.org/onto#order_date",
+      "due_date": "http://example.org/onto#due_date",
+      "delivered_at": "http://example.org/onto#delivered_at",
+      "quantity": "http://example.org/onto#quantity",
+      "unit_price": "http://example.org/onto#unit_price"
+    },
+    "values": {
+      "Pending": "http://example.org/onto#Pending",
+      "Shipped": "http://example.org/onto#Shipped",
+      "Delivered": "http://example.org/onto#Delivered",
+      "Cancelled": "http://example.org/onto#Cancelled",
+      "Standard": "http://example.org/onto#Standard",
+      "Express": "http://example.org/onto#Express",
+      "Approved": "http://example.org/onto#Approved",
+      "Rejected": "http://example.org/onto#Rejected"
+    }
+  }
+}

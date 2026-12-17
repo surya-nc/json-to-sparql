@@ -1,5 +1,5 @@
 /** The demo runner (npm run demo): one file per stage in a timestamped folder. */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runDemo, timestamp } from "../demo/run.js";
 import { compile } from "../src/index.js";
 
-const EXAMPLE = fileURLToPath(new URL("../demo/example/", import.meta.url));
+const EXAMPLES = fileURLToPath(new URL("../demo/examples/", import.meta.url));
+const EXAMPLE = join(EXAMPLES, "01-medium-joins");
 const INPUT = join(EXAMPLE, "input.json");
 const CONFIG = join(EXAMPLE, "config.json");
 const NOW = new Date(2026, 11, 17, 14, 3, 22);
@@ -32,7 +33,7 @@ describe("npm run demo", () => {
     expect(r.dir).toBe(join(out, "2026-12-17T14-03-22"));
     const dir = r.dir!;
     expect(readdirSync(dir).sort()).toEqual([
-      "00-config.json", "00-input.json", "01-check.json", "02-normalize.json", "03-build.json",
+      "00-config.json", "00-input.json", "00-question.md", "01-check.json", "02-normalize.json", "03-build.json",
       "04-print.rq", "05-self-check.json", "output.rq", "report.html", "state.json",
     ]);
     const sparql = compile(readJson(EXAMPLE, "input.json"), readJson(EXAMPLE, "config.json"));
@@ -40,10 +41,30 @@ describe("npm run demo", () => {
     expect(readFileSync(join(dir, "04-print.rq"), "utf8")).toBe(`${sparql}\n`);
     const state = readJson(dir, "state.json");
     expect(state.ok).toBe(true);
+    expect(state.question).toBe(readFileSync(join(EXAMPLE, "question.md"), "utf8").trim());
     expect(state.output).toBe(sparql);
     expect(state.stages.map((s: { stage: string }) => s.stage)).toEqual(["check", "normalize", "build", "print", "selfCheck"]);
     expect(readFileSync(join(dir, "report.html"), "utf8")).toContain("compiled");
+    expect(readFileSync(join(dir, "report.html"), "utf8")).toContain("Question");
     expect(r.stdout).toContain("✓ selfCheck");
+  });
+
+  it.each(readdirSync(EXAMPLES))("example %s compiles to the same SPARQL as its golden", (name) => {
+    const r = runDemo([join(EXAMPLES, name, "input.json"), join(EXAMPLES, name, "config.json")], { outRoot: out, now: NOW });
+    expect(r.code).toBe(0);
+    const golden = fileURLToPath(new URL(`./golden/${name}/actual.rq`, import.meta.url));
+    expect(readFileSync(join(r.dir!, "output.rq"), "utf8")).toBe(`${readFileSync(golden, "utf8")}\n`);
+    expect(readdirSync(r.dir!)).toContain("00-question.md");
+  });
+
+  it("works without a question.md", () => {
+    const plain = join(out, "plain");
+    mkdirSync(plain);
+    writeFileSync(join(plain, "input.json"), readFileSync(join(EXAMPLE, "input.json")));
+    const r = runDemo([join(plain, "input.json"), CONFIG], { outRoot: join(out, "runs"), now: NOW });
+    expect(r.code).toBe(0);
+    expect(readdirSync(r.dir!)).not.toContain("00-question.md");
+    expect(JSON.parse(readFileSync(join(r.dir!, "state.json"), "utf8")).question).toBeNull();
   });
 
   it("does not overwrite a run from the same second", () => {

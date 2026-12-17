@@ -8,7 +8,7 @@
  * Exit codes: 0 compiled, 1 CompileError, 2 bad arguments or unreadable file.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileTrace } from "../src/index.js";
 import type { CompilerConfig, StageName } from "../src/index.js";
@@ -80,6 +80,10 @@ export function runDemo(argv: readonly string[], opts: DemoOptions): DemoResult 
   const config = readJson(configPath, "config");
   if (!config.ok) return { code: 2, stdout: "", stderr: `${config.message}\n` };
 
+  // Optional: the user question this plan answers, from question.md next to the input.
+  const questionPath = join(dirname(inputPath), "question.md");
+  const question = existsSync(questionPath) ? readFileSync(questionPath, "utf8").trim() : null;
+
   // The compiler validates the config itself; an invalid one is a CompileError, not a crash.
   const trace = compileTrace(input.value, config.value as CompilerConfig);
   const errorLine = trace.ok ? "" : `${trace.error.code} at ${trace.error.path || "(root)"}: ${trace.error.message}\n`;
@@ -96,6 +100,7 @@ export function runDemo(argv: readonly string[], opts: DemoOptions): DemoResult 
 
   write("00-input.json", json(input.value));
   write("00-config.json", json(config.value));
+  if (question !== null) write("00-question.md", `${question}\n`);
   for (const s of trace.stages) {
     write(STAGE_FILES[s.stage], typeof s.output === "string" ? `${s.output}\n` : json(s.output));
   }
@@ -106,11 +111,13 @@ export function runDemo(argv: readonly string[], opts: DemoOptions): DemoResult 
     createdAt: now.toISOString(),
     inputPath,
     configPath,
+    question,
     ok: trace.ok,
     ...(trace.ok ? {} : { failedStage: trace.failedStage, error: trace.error }),
     files: {
       input: "00-input.json",
       config: "00-config.json",
+      ...(question !== null ? { question: "00-question.md" } : {}),
       ...Object.fromEntries(trace.stages.map((s) => [s.stage, STAGE_FILES[s.stage]])),
       ...(trace.ok ? { output: "output.rq" } : { error: "error.json" }),
       report: "report.html",
