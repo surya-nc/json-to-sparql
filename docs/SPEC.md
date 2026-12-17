@@ -239,16 +239,16 @@ These rules make the checks above exact. Each one rejects input the compiler cou
 - `pin` entries are absolute IRIs (`scheme:…` with no spaces or `<>"{}|\^` and backtick).
 - A reference has at most one dot (`a` or `a.b`); a field `ref` has exactly one.
 - `pin_mentions` is accepted by the schema so that C3 reports it.
-- The operand of `is_set` is a `ref` (`BOUND` needs a variable).
+- The operand of `is_set` is a `ref` (`BOUND` needs a variable). It may not name an aggregate-valued name (in `having` or a post-aggregate computed): that is an expression, not a variable (`AGG_SCOPE`); compare it instead.
 - `query_type: "select"` requires `select`. A subplan `plan` has no `subplans`, `ir_version`, `intent` or `query_type`.
 
 **References (C5, `UNKNOWN_REF`).** Scopes: the main plan; each subplan plan (isolated: it sees only its own names); each exclude block (its own nodes and fields plus the enclosing plan's names). `a.b` is a subplan output when `a` is a subplan name of the enclosing plan, and `b` must then appear in that subplan's `plan.select`; otherwise `a` must be a node in scope. A field `ref` must name a node in scope. A computed value may reference only computed values listed **before** it.
 
-**Uniqueness (C6, `DUPLICATE`).** Besides §1: exclude-local nodes and fields may not reuse a name of the enclosing plan (they may repeat across different exclude blocks). Names that would collide with compiler-generated variables are rejected: a dotted ref `n.p` uses variable `n_p`, which may not equal any identifier or any other dotted-ref variable of the same plan; no identifier may start with `<subplan name>__`.
+**Uniqueness (C6, `DUPLICATE`).** Besides §1: exclude-local nodes and fields may not reuse a name of the enclosing plan (they may repeat across different exclude blocks). Names that would collide with compiler-generated variables are rejected: a dotted ref `n.p` uses variable `n_p`, which may not equal any identifier or any other dotted-ref variable of the same plan; no identifier may start with `<subplan name>__`. Two `select` names may not be the same variable: an exported join variable `s.k` is the outer variable it joins (§10), so selecting it next to that variable (or next to another export joined to it) is rejected at the later `select` entry (checked with C9).
 
 **Join (C9, `JOIN`).** `outer` is a row-level name of the main plan (node, field or row-level computed). `inner` is a row-level name of the subplan that appears in its `plan.select`. The same `outer` or the same `inner` may not appear twice in one `join.on`. A subplan with `join.on: []` must have aggregates and no `group_by` (path `subplans[i].join.on`).
 
-**Aggregate scope (C8, `AGG_SCOPE`).** An *aggregate-valued* name is an aggregate alias or a post-aggregate computed. It may not be used in `filters`, in exclude blocks, in an aggregate's `of`, or in `group_by`.
+**Aggregate scope (C8, `AGG_SCOPE`).** An *aggregate-valued* name is an aggregate alias or a post-aggregate computed. It may not be used in `filters`, in exclude blocks, in an aggregate's `of`, in `group_by`, or as the operand of `is_set` (anywhere).
 
 **Grouping (C7, `GROUPING`).** When a plan aggregates or groups, every non-aggregate name in `select`, `having` and `order_by` — including names used inside post-aggregate computed values referenced there, recursively — must appear in `group_by`.
 

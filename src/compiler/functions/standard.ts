@@ -4,6 +4,7 @@
  * (e.g. a native day difference) by spreading this object.
  */
 import type { FunctionName } from "../../types.js";
+import { internalError } from "../errors.js";
 import { call, int, op, type Expr } from "../ir.js";
 
 /** Implementation of a `{ fn, args }` function; arity is guaranteed by the schema. */
@@ -17,7 +18,7 @@ export interface FunctionSet {
 
 const arg = (args: Expr[], i: number): Expr => {
   const a = args[i];
-  if (a === undefined) throw new Error(`missing argument ${i}`);
+  if (a === undefined) throw internalError(`function called without argument ${i}`);
   return a;
 };
 
@@ -69,5 +70,5 @@ export const standard: FunctionSet = {
 /** Function set for a config dialect (the config schema allows only "standard"). */
 export function functionsFor(dialect: string): FunctionSet {
   if (dialect === "standard") return standard;
-  throw new Error(`unknown dialect '${dialect}'`);
+  throw internalError(`no function set for dialect '${dialect}'`, "config.dialect");
 }

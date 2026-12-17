@@ -57,14 +57,14 @@ export function groupOptional(
   // Roots.
   for (const [i, e] of edges.entries()) {
     if (e.optional !== true) continue;
-    if (e.to === undefined) return fail(i, "an optional edge needs 'to'");
+    if (e.to === undefined) return fail(i, "an optional edge needs 'to'; add a target node");
     if (!localSet.has(e.to)) {
       return fail(i, `optional edge points to '${e.to}', which is not a node of this block; an optional node must be block-local`);
     }
     if ((incoming.get(e.to) ?? []).length > 1) {
       return fail(
         i,
-        `optional node '${e.to}' has other incoming edges; it may only be reached through its optional edge`,
+        `optional node '${e.to}' has other incoming edges; it may only be reached through its optional edge (remove the other edges or make this edge required)`,
       );
     }
     home.set(e.to, groups.length);
@@ -99,7 +99,7 @@ export function groupOptional(
     const seen = new Set<number>([gi]);
     for (let p = g.parent; p !== null; p = groups[p]!.parent) {
       if (seen.has(p)) {
-        return fail(g.edge, `optional edge to '${g.root}' starts inside its own optional group (a cycle)`);
+        return fail(g.edge, `optional edge to '${g.root}' starts inside its own optional group (a cycle); break the cycle or make the edge required`);
       }
       seen.add(p);
     }

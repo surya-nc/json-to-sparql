@@ -247,6 +247,29 @@ describe("subplans on execution", () => {
   });
 });
 
+describe("a join variable selected twice → DUPLICATE", () => {
+  it("next to the outer variable", () => {
+    const err = expectCompileError2(make(WITH_PREV, (p) => (p.select = ["c", "prev.c"])), "DUPLICATE", "select[1]");
+    expect(err.message).toContain("already selected as 'c'");
+  });
+
+  it("two subplans joined to the same outer variable", () => {
+    const again = make(PREV, (s) => (s.name = "again"));
+    expectCompileError2(
+      make(WITH_PREV, (p) => {
+        p.subplans.push(again);
+        p.select = ["prev.c", "again.c"];
+      }),
+      "DUPLICATE",
+      "select[1]",
+    );
+  });
+
+  it("selecting the export alone projects the outer variable", () => {
+    expect(sparql2(make(WITH_PREV, (p) => (p.select = ["prev.c", "prev.orders_2023"])))).toContain("SELECT ?c ?prev__orders_2023 WHERE");
+  });
+});
+
 describe("C9 single-row rule → JOIN", () => {
   it("join.on: [] without aggregates", () => {
     expectCompileError2(

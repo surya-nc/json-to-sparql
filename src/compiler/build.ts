@@ -7,6 +7,7 @@
 import { DataFactory } from "rdf-data-factory";
 import sparqljs from "sparqljs";
 import type * as S from "sparqljs";
+import { internalError } from "./errors.js";
 import type { Expr, Group, NormalizedPlan, SelectIR, Term, Triple } from "./ir.js";
 
 const factory = new DataFactory();
@@ -37,7 +38,7 @@ function operation(operator: string, args: Array<S.Expression | S.Pattern>): S.O
 /** n-ary && / || become left-nested binary operations: ((a && b) && c). */
 function fold(operator: string, args: S.Expression[]): S.Expression {
   const [first, ...rest] = args;
-  if (first === undefined) throw new Error(`empty ${operator}`);
+  if (first === undefined) throw internalError(`empty ${operator}`);
   return rest.reduce<S.Expression>((acc, x) => operation(operator, [acc, x]), first);
 }
 

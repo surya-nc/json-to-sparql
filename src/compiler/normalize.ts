@@ -10,7 +10,7 @@
  * Input must have passed check(): lookups that check() guarantees are
  * asserted, not re-validated.
  */
-import { CompileError } from "./errors.js";
+import { internalError } from "./errors.js";
 import { functionsFor, type FunctionSet } from "./functions/standard.js";
 import {
   call,
@@ -46,8 +46,8 @@ import type {
 
 export type { NormalizedPlan } from "./ir.js";
 
-const internal = (message: string): never => {
-  throw new CompileError("INTERNAL", "", message);
+const internal = (message: string, path = ""): never => {
+  throw internalError(message, path);
 };
 
 function lookup(map: Record<string, string>, name: string, what: string): string {
@@ -372,10 +372,10 @@ function normalizeBody(
 
   const selected = new Set(plan.select ?? []);
   const isAggregateValued = (name: string): boolean => aggregateDefs.has(name) || isPostAggregate(name);
-  const projection: Projection[] = (plan.select ?? []).map((name) => {
+  const projection: Projection[] = (plan.select ?? []).map((name, i) => {
     if (isAggregateValued(name)) return { kind: "expr", expr: postRef(name), as: name };
     const term = rowRef(name);
-    return term.kind === "var" ? { kind: "var", name: term.name } : internal(`select '${name}' is not a variable`);
+    return term.kind === "var" ? { kind: "var", name: term.name } : internal(`select '${name}' is not a variable`, `select[${i}]`);
   });
 
   // A selected aggregate-valued name is ordered by its variable; otherwise by its expression.

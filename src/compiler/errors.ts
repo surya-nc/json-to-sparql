@@ -34,4 +34,21 @@ export class CompileError extends Error {
   toJSON(): { code: CompileErrorCode; path: string; message: string } {
     return { code: this.code, path: this.path, message: this.message };
   }
+
+  /** `CODE at path: message` — so logs and stack traces carry the path. */
+  override toString(): string {
+    return `${this.code} at ${this.path === "" ? "(root)" : this.path}: ${this.message}`;
+  }
+}
+
+/**
+ * An INTERNAL error: the compiler built something wrong for an input the checks accepted.
+ * `path` is the closest known input location ("" = the whole plan).
+ */
+export function internalError(message: string, path = ""): CompileError {
+  return new CompileError(
+    "INTERNAL",
+    path,
+    `${message} (compiler bug, not an input problem: please report it with the input JSON)`,
+  );
 }

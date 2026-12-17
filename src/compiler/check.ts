@@ -40,6 +40,30 @@ const ajv = new Ajv2020({
 });
 ajv.addKeyword("x-message");
 
+/** A real calendar date (proleptic Gregorian), so no `2024-02-30` reaches SPARQL. */
+function isCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
+  return day <= days;
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))?$/;
+
+ajv.addFormat("plan-date", (value: string) => {
+  const m = DATE.exec(value);
+  return m !== null && isCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
+});
+ajv.addFormat("plan-datetime", (value: string) => {
+  const m = DATETIME.exec(value);
+  if (m === null || !isCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) return false;
+  const [hour, minute, second] = [Number(m[4]), Number(m[5]), Number(m[6])];
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (m[9] !== undefined && (Number(m[9]) > 14 || Number(m[10]) > 59)) return false;
+  return true;
+});
+
 const validatePlan: ValidateFunction = ajv.compile(planSchema);
 const validateConfig: ValidateFunction = ajv.compile(configSchema);
 
@@ -56,25 +80,88 @@ function schemaError(error: ErrorObject, root: Segment[]): CompileError {
   const segments = [...root, ...pointerToSegments(error.instancePath)];
   const params = error.params as Record<string, unknown>;
   const parent = error.parentSchema as Record<string, unknown> | undefined;
-  const custom = typeof parent?.["x-message"] === "string" ? (parent["x-message"] as string) : undefined;
+  // An x-message describes a value of the right shape; a wrong container type gets the generic message.
+  const wrongContainer = error.keyword === "type" && /object|array/.test(String(params["type"]));
+  const custom =
+    typeof parent?.["x-message"] === "string" && !wrongContainer ? (parent["x-message"] as string) : undefined;
   let message: string;
   switch (error.keyword) {
     case "required":
       segments.push(String(params["missingProperty"]));
-      message = custom ?? `missing required key '${String(params["missingProperty"])}'`;
+      message = custom ?? `missing required key '${String(params["missingProperty"])}'; add it`;
       break;
     case "additionalProperties":
       segments.push(String(params["additionalProperty"]));
-      message = `unknown key '${String(params["additionalProperty"])}'`;
+      message = unknownKey(String(params["additionalProperty"]), parent);
       break;
     case "unevaluatedProperties":
       segments.push(String(params["unevaluatedProperty"]));
-      message = `unknown key '${String(params["unevaluatedProperty"])}'`;
+      message = unknownKey(String(params["unevaluatedProperty"]), parent);
       break;
     default:
-      message = custom ?? error.message ?? "invalid value";
+      message = custom ?? genericMessage(error);
   }
   return new CompileError("SCHEMA", formatPath(segments), message);
+}
+
+/** "unknown key" with the allowed keys when the schema lists them in one place. */
+function unknownKey(key: string, parent: Record<string, unknown> | undefined): string {
+  const properties = parent?.["properties"];
+  const allowed = properties !== null && typeof properties === "object" ? Object.keys(properties) : [];
+  return allowed.length > 0
+    ? `unknown key '${key}'; remove it (allowed: ${allowed.join(", ")})`
+    : `unknown key '${key}'; remove it (see docs/SPEC.md §1 for the allowed keys)`;
+}
+
+/** JSON type name of a value, as JSON Schema names them. */
+function jsonType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (Number.isInteger(value)) return "integer";
+  return typeof value;
+}
+
+const show = (value: unknown): string => {
+  const text = JSON.stringify(value);
+  return text === undefined ? String(value) : text.length > 60 ? `${text.slice(0, 57)}...` : text;
+};
+
+/** Ajv's generic messages rewritten to say what is expected (used when the schema has no x-message). */
+function genericMessage(error: ErrorObject): string {
+  const params = error.params as Record<string, unknown>;
+  const got = show(error.data);
+  switch (error.keyword) {
+    case "type": {
+      const expected = String(params["type"]).replace(/,/g, " or ");
+      return `expected ${expected}, got ${jsonType(error.data)}`;
+    }
+    case "enum":
+      return `expected one of ${(params["allowedValues"] as unknown[]).map(show).join(", ")}; got ${got}`;
+    case "const":
+      return `expected ${show(params["allowedValue"])}; got ${got}`;
+    case "minItems":
+      return `needs at least ${String(params["limit"])} item(s); add one`;
+    case "maxItems":
+      return `allows at most ${String(params["limit"])} item(s); remove the rest`;
+    case "uniqueItems":
+      return `items ${String(params["j"])} and ${String(params["i"])} are the same; remove the duplicate`;
+    case "minimum":
+      return `expected a number >= ${String(params["limit"])}; got ${got}`;
+    case "maximum":
+      return `expected a number <= ${String(params["limit"])}; got ${got}`;
+    case "minLength":
+      return `expected a string of at least ${String(params["limit"])} character(s); got ${got}`;
+    case "maxLength":
+      return `expected a string of at most ${String(params["limit"])} character(s); got ${got}`;
+    case "minProperties":
+      return `expected an object with at least ${String(params["limit"])} key(s)`;
+    case "pattern":
+      return `expected a string matching ${String(params["pattern"])}; got ${got}`;
+    case "format":
+      return `expected a valid ${String(params["format"])}; got ${got}`;
+    default:
+      return `invalid value (${error.message ?? error.keyword}); fix it to match docs/SPEC.md`;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +189,7 @@ function suggest(name: string, known: Record<string, string>): string {
     const score = squash(candidate) === squash(name) ? 0 : editDistance(name, candidate);
     if (score <= 2 && (best === undefined || score < best.score)) best = { name: candidate, score };
   }
-  return best ? ` (did you mean '${best.name}'?)` : "";
+  return best ? `; did you mean '${best.name}'?` : "; add it to compiler-config names or fix the name";
 }
 
 // ---------------------------------------------------------------------------
@@ -245,7 +332,7 @@ function resolve(scope: Scope, ref: string, path: string, ctx: Ctx): Resolved {
       return { type: "output", subplan: head, alias: tail };
     }
     if (!isNodeInScope(scope, head, block)) {
-      throw new CompileError("UNKNOWN_REF", path, `'${head}' in '${ref}' is not a node or subplan in scope`);
+      throw new CompileError("UNKNOWN_REF", path, `'${head}' in '${ref}' is not a node or subplan in scope; declare it or fix the reference`);
     }
     return { type: "dotted", node: head, prop: tail };
   }
@@ -254,7 +341,7 @@ function resolve(scope: Scope, ref: string, path: string, ctx: Ctx): Resolved {
   }
   const sym = scope.symbols.get(head);
   if (sym === undefined) {
-    throw new CompileError("UNKNOWN_REF", path, `unknown reference '${head}'`);
+    throw new CompileError("UNKNOWN_REF", path, `unknown reference '${head}'; define it as a node, field, computed or aggregate, or fix the name`);
   }
   if (ctx.kind === "computed" && sym.kind === "computed" && sym.index >= ctx.index) {
     throw new CompileError(
@@ -303,7 +390,7 @@ function checkUnique(plan: Plan): void {
     const claim = (name: string, path: string, what: string): void => {
       const first = seen.get(name);
       if (first !== undefined) {
-        throw new CompileError("DUPLICATE", path, `${what} '${name}' is already defined at ${first || "(root)"}`);
+        throw new CompileError("DUPLICATE", path, `${what} '${name}' is already defined at ${first || "(root)"}; rename one of them`);
       }
       seen.set(name, path);
     };
@@ -398,7 +485,7 @@ function checkRefs(plan: Plan, scopes: Map<PlanBody, Scope>): void {
     const scope = scopes.get(b.body)!;
     const node = (name: string, path: string, block: number | null): void => {
       if (!isNodeInScope(scope, name, block)) {
-        throw new CompileError("UNKNOWN_REF", path, `'${name}' is not a node in scope`);
+        throw new CompileError("UNKNOWN_REF", path, `'${name}' is not a node in scope; declare it in nodes or fix the name`);
       }
     };
     return {
@@ -502,14 +589,33 @@ function checkJoins(plan: Plan, scopes: Map<PlanBody, Scope>): void {
         );
       }
       if (outers.has(pair.outer)) {
-        throw new CompileError("JOIN", at(path, "outer"), `outer join variable '${pair.outer}' is used twice`);
+        throw new CompileError("JOIN", at(path, "outer"), `outer join variable '${pair.outer}' is used twice; remove the duplicate pair`);
       }
       if (inners.has(pair.inner)) {
-        throw new CompileError("JOIN", at(path, "inner"), `inner join variable '${pair.inner}' is used twice`);
+        throw new CompileError("JOIN", at(path, "inner"), `inner join variable '${pair.inner}' is used twice; remove the duplicate pair`);
       }
       outers.add(pair.outer);
       inners.add(pair.inner);
     });
+  });
+
+  // An exported join variable is the outer variable itself: two select names may not be one column.
+  const joinVariable = new Map<string, string>();
+  for (const s of plan.subplans ?? []) {
+    for (const pair of s.join.on) joinVariable.set(`${s.name}.${pair.inner}`, pair.outer);
+  }
+  const selectedAs = new Map<string, string>();
+  plan.select?.forEach((name, i) => {
+    const variable = joinVariable.get(name) ?? name;
+    const first = selectedAs.get(variable);
+    if (first !== undefined) {
+      throw new CompileError(
+        "DUPLICATE",
+        at("", "select", i),
+        `'${name}' is the join variable '${variable}', which is already selected as '${first}'; remove one of them`,
+      );
+    }
+    selectedAs.set(variable, name);
   });
 }
 
@@ -530,7 +636,17 @@ function checkAggScope(plan: Plan, scopes: Map<PlanBody, Scope>): void {
     return {
       ref(ref, path, ctx) {
         const where = ROW_LEVEL_CONTEXTS[ctx.kind];
-        if (where === undefined) return;
+        if (where === undefined) {
+          // is_set compiles to BOUND, which needs a variable; an aggregate value is an expression.
+          if (path.endsWith(".is_set.ref") && isAggValued(scope, resolve(scope, ref, path, ctx))) {
+            throw new CompileError(
+              "AGG_SCOPE",
+              path,
+              `is_set cannot test '${ref}', an aggregate value (BOUND needs a variable); compare it instead, e.g. { "cmp": ">", "left": { "ref": "${ref}" }, "right": { "value": 0, "type": "integer" } }`,
+            );
+          }
+          return;
+        }
         if (isAggValued(scope, resolve(scope, ref, path, ctx))) {
           throw new CompileError(
             "AGG_SCOPE",
@@ -599,7 +715,7 @@ export function check(input: unknown, config: unknown): { plan: Plan; config: Co
     throw new CompileError(
       "UNSUPPORTED",
       "unsupported",
-      `the plan is marked unsupported: ${String((input as { unsupported: unknown }).unsupported)}`,
+      `the plan is marked unsupported (${String((input as { unsupported: unknown }).unsupported)}); nothing to compile: the question needs a plan the template can express`,
     );
   }
   const plan = input as Plan;

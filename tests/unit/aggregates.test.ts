@@ -1,7 +1,7 @@
 /** group_by, aggregates, having and order_by over aggregates (SPEC §9, §11). */
 import { describe, expect, it } from "vitest";
 import { normalizeRows } from "../support/golden.js";
-import { BASE, make, run, sparql, type Json } from "./helpers.js";
+import { BASE, expectCompileError, make, run, sparql, type Json } from "./helpers.js";
 
 /** Orders per customer. */
 const GROUPED: Json = make(BASE, (p) => {
@@ -125,5 +125,38 @@ describe("aggregates on execution", () => {
       }),
     );
     expect(rows.map((r) => r["customer_name"])).toEqual(["Ravi", "Meera", "Arjun"]);
+  });
+});
+
+describe("is_set on an aggregate value → AGG_SCOPE (BOUND needs a variable)", () => {
+  it("in having", () => {
+    const err = expectCompileError(make(GROUPED, (p) => (p.having = { is_set: { ref: "orders" } })), "AGG_SCOPE", "having.is_set.ref");
+    expect(err.message).toContain('"cmp": ">"');
+  });
+
+  it("in having, through a post-aggregate computed", () => {
+    expectCompileError(
+      make(GROUPED, (p) => {
+        p.computed = [{ as: "twice", expr: { op: "*", left: { ref: "orders" }, right: { value: 2, type: "integer" } } }];
+        p.having = { not: { is_set: { ref: "twice" } } };
+      }),
+      "AGG_SCOPE",
+      "having.not.is_set.ref",
+    );
+  });
+
+  it("in the if condition of a post-aggregate computed", () => {
+    expectCompileError(
+      make(GROUPED, (p) => {
+        p.computed = [{ as: "x", expr: { fn: "if", cond: { is_set: { ref: "orders" } }, then: { ref: "orders" } } }];
+        p.select.push("x");
+      }),
+      "AGG_SCOPE",
+      "computed[0].expr.cond.is_set.ref",
+    );
+  });
+
+  it("is_set on a grouped row value in having still compiles", () => {
+    expect(sparql(make(GROUPED, (p) => (p.having = { is_set: { ref: "customer_name" } })))).toContain("HAVING (BOUND(?customer_name))");
   });
 });

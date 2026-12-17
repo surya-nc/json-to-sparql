@@ -5,14 +5,26 @@
   "description": "Compiles a resolved Plan IR JSON into SPARQL",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.10"
   },
-  "main": "./src/index.ts",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
   "scripts": {
     "test": "vitest run",
     "golden": "vitest run tests/golden.test.ts",
     "typecheck": "tsc --noEmit",
-    "snapshot": "vitest run tests/golden.test.ts -u"
+    "snapshot": "vitest run tests/golden.test.ts -u",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "ajv": "^8.20.0",
@@ -23,6 +35,7 @@
     "@types/n3": "^1.26.6",
     "@types/node": "^26.6.12",
     "@types/sparqljs": "^3.1.12",
+    "fast-check": "^5.0.1",
     "n3": "^2.13.12",
     "oxigraph": "^0.5.14",
     "typescript": "^7.0.2",
